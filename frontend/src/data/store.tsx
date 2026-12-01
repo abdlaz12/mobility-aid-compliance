@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ALERTS, CONTACTS, DELIVERIES, DETECTIONS, PATIENTS, mockNow, visiblePatientIds, type AlertRec } from "./mock";
-import type { Alert, DeliveryRow, DetectionRow, PatientCard, PatientState, ReviewItem, SessionUser } from "./types";
+import type { Alert, DeliveryRow, DetectionRow, Monitoring, PatientCard, PatientState, ReviewItem, SessionUser } from "./types";
 
 export type AckResult =
   | { ok: true; at: string }
@@ -11,6 +11,9 @@ type Deliveries = (DeliveryRow & { alertId: number })[];
 
 type Data = {
   updatedAt: string;
+  monitoring: Monitoring;
+  /** Prototype only: pretend the detection service went quiet, or came back. */
+  setMonitoring: (state: "ok" | "paused") => void;
   patientsFor: (u: SessionUser) => PatientCard[];
   patientFor: (u: SessionUser, id: number) => PatientCard | null;
   alertsFor: (u: SessionUser) => Alert[];
@@ -30,6 +33,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [alerts, setAlerts] = useState<AlertRec[]>(ALERTS);
   const [deliveries, setDeliveries] = useState<Deliveries>(DELIVERIES);
   const [updatedAt, setUpdatedAt] = useState(() => mockNow().toISOString());
+  const [monitoring, setMonitoringState] = useState<Monitoring>({ state: "ok", lastSeenAt: mockNow().toISOString() });
   const alertsRef = useRef(alerts);
   alertsRef.current = alerts;
   const race = useRef(new Set<number>());
@@ -47,6 +51,18 @@ export function DataProvider({ children }: { children: ReactNode }) {
           ...overdue.flatMap((a) => CONTACTS[a.patientId]!.map((c) => ({ alertId: a.id, recipient: { name: c.name, role: c.role }, channel: "pushover" as const, status: "queued" as const, attempts: 0, trigger: "escalation" as const }))),
         ]);
       }
+      // Reminders: an escalated or emergency alert nobody acknowledged is sent again every 10 minutes, at most 3 times.
+      const due = alertsRef.current.filter((a) => a.status === "pending" && (a.level === "escalated" || a.level === "emergency") && a.reminderCount < 3
+        && Date.parse(now) - Date.parse(a.lastReminderAt ?? a.escalatedAt ?? a.createdAt) >= 10 * 60_000);
+      if (due.length) {
+        const ids = new Set(due.map((a) => a.id));
+        setAlerts((all) => all.map((a) => (ids.has(a.id) ? { ...a, reminderCount: a.reminderCount + 1, lastReminderAt: now } : a)));
+        setDeliveries((all) => [
+          ...all,
+          ...due.flatMap((a) => CONTACTS[a.patientId]!.map((c) => ({ alertId: a.id, recipient: { name: c.name, role: c.role }, channel: "pushover" as const, status: "queued" as const, attempts: 0, trigger: "reminder" as const, error: null }))),
+        ]);
+      }
+      setMonitoringState((m) => (m.state === "ok" ? { state: "ok", lastSeenAt: now } : m));
       setUpdatedAt(now);
     }, 5000);
     return () => clearInterval(id);
@@ -79,6 +95,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         patient: { id: p.id, code: p.code, name: p.name, initials: p.initials },
         detection: { roomId: det.roomId, aidLabel: det.aidLabel, aidConfidence: det.aidConfidence, timestamp: det.timestamp },
         acknowledgedBy: a.acknowledgedBy ? { name: a.acknowledgedBy } : null,
+        reminderCount: a.reminderCount, lastReminderAt: a.lastReminderAt,
       };
     };
     const seen = (u: SessionUser) => visiblePatientIds(u.id, u.role);
@@ -95,6 +112,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     };
     return {
       updatedAt,
+      monitoring,
+      setMonitoring: (state) => setMonitoringState((m) => (state === "ok" ? { state: "ok", lastSeenAt: mockNow().toISOString() } : { state: "paused", lastSeenAt: m.lastSeenAt })),
       patientsFor: (u) => seen(u).map(card),
       patientFor: (u, id) => (seen(u).includes(id) ? card(id) : null),
       alertsFor: (u) => alerts.filter((a) => seen(u).includes(a.patientId)).map(toAlert).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
@@ -114,7 +133,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       acknowledge,
       armRace: (alertId) => void race.current.add(alertId),
     };
-  }, [alerts, deliveries, updatedAt, acknowledge]);
+  }, [alerts, deliveries, updatedAt, monitoring, acknowledge]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

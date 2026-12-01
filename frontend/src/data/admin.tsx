@@ -5,23 +5,23 @@ import type { PatientAdmin, ReidSample, Role, Settings, UserRow } from "./types"
 export const AIDS = ["none", "cane", "crutches", "walker", "wheelchair"] as const;
 export const ROOMS = ["R-201", "R-202", "R-203", "R-204", "R-205", "R-206"];
 export const DEFAULT_SETTINGS: Settings = {
-  identityConfidenceThreshold: 0.8, aidConfidenceThreshold: 0.6, cooldownMinutes: 10, ackTimeoutMinutes: 10,
+  identityConfidenceThreshold: 0.8, aidConfidenceThreshold: 0.6, cooldownMinutes: 10, ackTimeoutMinutes: 10, reminderMinutes: 10, heartbeatTimeoutMinutes: 3,
   routing: { warning: ["nurse"], escalated: ["nurse", "family"], emergency: ["nurse", "family"] },
 };
 
 type Result = { ok: true } | { ok: false; error: string };
 export type PatientInput = { code: string; name: string; initials: string; age: string; room: string; aid: string; consentBy: "patient" | "substitute" | "" };
-export type Person = { id: number; name: string; email: string; role: Role; isActive: boolean };
+export type Person = { id: number; name: string; email: string; role: Role; isActive: boolean; hasPushoverKey: boolean };
 
 const today = () => mockNow().toISOString().slice(0, 10);
 const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
 
 const USERS: Person[] = [
-  { id: 1, name: "Demo Admin", email: "admin@example.test", role: "admin", isActive: true },
-  { id: 2, name: "Demo Nurse", email: "nurse@example.test", role: "nurse", isActive: true },
-  { id: 3, name: "Demo Nurse 2", email: "nurse2@example.test", role: "nurse", isActive: true },
-  { id: 4, name: "Demo Family", email: "family@example.test", role: "family", isActive: true },
-  { id: 5, name: "Demo Family 2", email: "family2@example.test", role: "family", isActive: false },
+  { id: 1, name: "Demo Admin", email: "admin@example.test", role: "admin", isActive: true, hasPushoverKey: false },
+  { id: 2, name: "Demo Nurse", email: "nurse@example.test", role: "nurse", isActive: true, hasPushoverKey: true },
+  { id: 3, name: "Demo Nurse 2", email: "nurse2@example.test", role: "nurse", isActive: true, hasPushoverKey: false },
+  { id: 4, name: "Demo Family", email: "family@example.test", role: "family", isActive: true, hasPushoverKey: false },
+  { id: 5, name: "Demo Family 2", email: "family2@example.test", role: "family", isActive: false, hasPushoverKey: false },
 ];
 
 const sample = (id: number, aid: string, isAssisted: boolean, createdAt: string): ReidSample => ({ id, aid, isAssisted, embeddingRef: `emb-${id}`, createdAt });
@@ -137,7 +137,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       const email = i.email.trim().toLowerCase();
       if (people.some((u) => u.email === email)) return { ok: false, error: "An account with this email already exists." };
       const id = Math.max(0, ...people.map((u) => u.id)) + 1;
-      setPeople((all) => [...all, { id, name: i.name.trim(), email, role: i.role, isActive: true }]);
+      setPeople((all) => [...all, { id, name: i.name.trim(), email, role: i.role, isActive: true, hasPushoverKey: false }]);
       return { ok: true, id };
     },
     renameUser: (id, name) => { setPeople((all) => all.map((u) => (u.id === id ? { ...u, name: name.trim() } : u))); return { ok: true }; },

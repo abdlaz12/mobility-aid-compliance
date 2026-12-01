@@ -12,6 +12,7 @@ export type PatientRec = { id: number; code: string; name: string; initials: str
 export type AlertRec = {
   id: number; patientId: number; level: Level; status: AlertStatus; createdAt: string; ackDeadline: string | null;
   escalatedAt: string | null; acknowledgedAt: string | null; closedAt: string | null; acknowledgedBy: string | null; detectionId: number;
+  reminderCount: number; lastReminderAt: string | null;
 };
 
 export const PATIENTS: PatientRec[] = [
@@ -46,20 +47,20 @@ export const DETECTIONS: DetectionRow[] = [
 ];
 
 export const ALERTS: AlertRec[] = [
-  { id: 1, patientId: 1, level: "escalated", status: "pending", createdAt: d("14:20"), ackDeadline: d("14:25"), escalatedAt: d("14:25"), acknowledgedAt: null, closedAt: null, acknowledgedBy: null, detectionId: 1 },
-  { id: 2, patientId: 2, level: "warning", status: "pending", createdAt: d("14:30"), ackDeadline: d("14:35"), escalatedAt: null, acknowledgedAt: null, closedAt: null, acknowledgedBy: null, detectionId: 6 },
-  { id: 3, patientId: 1, level: "warning", status: "acknowledged", createdAt: d("13:40"), ackDeadline: d("13:45"), escalatedAt: null, acknowledgedAt: d("13:42"), closedAt: null, acknowledgedBy: "Demo Nurse", detectionId: 3 },
-  { id: 4, patientId: 1, level: "warning", status: "closed", createdAt: d("12:10"), ackDeadline: d("12:15"), escalatedAt: null, acknowledgedAt: d("12:12"), closedAt: d("12:40"), acknowledgedBy: "Demo Nurse", detectionId: 5 },
-  { id: 5, patientId: 2, level: "escalated", status: "closed", createdAt: d("18:04", "2026-11-16"), ackDeadline: d("18:09", "2026-11-16"), escalatedAt: d("18:09", "2026-11-16"), acknowledgedAt: d("18:12", "2026-11-16"), closedAt: d("18:30", "2026-11-16"), acknowledgedBy: "Demo Nurse 2", detectionId: 9 },
+  { id: 1, patientId: 1, level: "escalated", status: "pending", createdAt: d("14:20"), ackDeadline: d("14:25"), escalatedAt: d("14:25"), acknowledgedAt: null, closedAt: null, acknowledgedBy: null, detectionId: 1, reminderCount: 0, lastReminderAt: null },
+  { id: 2, patientId: 2, level: "warning", status: "pending", createdAt: d("14:30"), ackDeadline: d("14:35"), escalatedAt: null, acknowledgedAt: null, closedAt: null, acknowledgedBy: null, detectionId: 6, reminderCount: 0, lastReminderAt: null },
+  { id: 3, patientId: 1, level: "warning", status: "acknowledged", createdAt: d("13:40"), ackDeadline: d("13:45"), escalatedAt: null, acknowledgedAt: d("13:42"), closedAt: null, acknowledgedBy: "Demo Nurse", detectionId: 3, reminderCount: 0, lastReminderAt: null },
+  { id: 4, patientId: 1, level: "warning", status: "closed", createdAt: d("12:10"), ackDeadline: d("12:15"), escalatedAt: null, acknowledgedAt: d("12:12"), closedAt: d("12:40"), acknowledgedBy: "Demo Nurse", detectionId: 5, reminderCount: 0, lastReminderAt: null },
+  { id: 5, patientId: 2, level: "escalated", status: "closed", createdAt: d("18:04", "2026-11-16"), ackDeadline: d("18:09", "2026-11-16"), escalatedAt: d("18:09", "2026-11-16"), acknowledgedAt: d("18:12", "2026-11-16"), closedAt: d("18:30", "2026-11-16"), acknowledgedBy: "Demo Nurse 2", detectionId: 9, reminderCount: 0, lastReminderAt: null },
 ];
 
-const sent = (alertId: number, name: string, role: "nurse" | "family", trigger: "intake" | "escalation", status: DeliveryRow["status"] = "sent", attempts = 1): DeliveryRow & { alertId: number } =>
-  ({ alertId, recipient: { name, role }, channel: "pushover", status, attempts, trigger });
+const sent = (alertId: number, name: string, role: "nurse" | "family", trigger: "intake" | "escalation" | "reminder", status: DeliveryRow["status"] = "sent", attempts = 1, error: string | null = null): DeliveryRow & { alertId: number } =>
+  ({ alertId, recipient: { name, role }, channel: "pushover", status, attempts, trigger, error });
 
 export const DELIVERIES: (DeliveryRow & { alertId: number })[] = [
   sent(1, "Demo Nurse", "nurse", "intake"),
   sent(1, "Demo Nurse", "nurse", "escalation"),
-  sent(1, "Demo Family", "family", "escalation", "failed", 3),
+  sent(1, "Demo Family", "family", "escalation", "failed", 3, "Pushover does not recognise this person's key. Ask them to check it in their account."),
   sent(2, "Demo Nurse", "nurse", "intake"),
   sent(2, "Demo Nurse 2", "nurse", "intake", "queued", 0),
   sent(3, "Demo Nurse", "nurse", "intake"),

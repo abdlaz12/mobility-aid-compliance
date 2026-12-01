@@ -3,6 +3,7 @@ import { AlertBadge, AlertStatusBadge, Card, EmptyState, Icon, LiveIndicator, Pa
 import { useData } from "../../data/store";
 import type { Alert, PatientCard } from "../../data/types";
 import { aidName, time, when } from "../../lib/format";
+import { MonitoringBanner, MonitoringPrototypeTool } from "../MonitoringBanner";
 import { levelName, stateName } from "../nurse/shared";
 
 /** One plain sentence about what happened. Family never sees detector numbers or staff names. */
@@ -75,6 +76,7 @@ export function FamilyHome() {
     <>
       <PageHeader eyebrow="Family home" title={`Hello, ${user.name}`} description="A simple update about your family member." action={<LiveIndicator updated={time(data.updatedAt).replace(" UTC", "")} />} />
       <div className="grid gap-5">
+        <MonitoringBanner />
         {patients.length === 0 ? (
           <EmptyState title="No patient is linked to your account yet.">Please ask the care home to link your family member.</EmptyState>
         ) : (
@@ -128,6 +130,7 @@ export function FamilyHome() {
           <p className="mt-4 flex items-center gap-2 border-t border-border pt-4 text-xs font-semibold text-muted"><Icon name="eyeOff" size={16} />No camera images are captured.</p>
         </Card>
       </div>
+      <MonitoringPrototypeTool />
     </>
   );
 }

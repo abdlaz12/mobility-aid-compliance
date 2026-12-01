@@ -5,6 +5,7 @@ import { AlertBadge, AlertStatusBadge, Button, Card, EmptyState, LiveIndicator, 
 import { bySeverity, useData, type AckResult } from "../../data/store";
 import type { Alert } from "../../data/types";
 import { aidName, greeting, percent, time, when } from "../../lib/format";
+import { MonitoringBanner, MonitoringPrototypeTool } from "../MonitoringBanner";
 import { accent, levelName, stateName, textLink } from "./shared";
 
 type Banner = { tone: "success" | "warning"; title: string; text: string } | null;
@@ -31,6 +32,7 @@ function PendingCard({ alert, onAck }: { alert: Alert; onAck: (a: Alert) => void
         </div>
       </dl>
       {alert.escalatedAt && <p className="mt-3 rounded-lg bg-escalated-soft px-3 py-2 text-xs font-semibold text-escalated">Escalated {time(alert.escalatedAt)}: nurse and family were notified</p>}
+      {alert.reminderCount > 0 && alert.lastReminderAt && <p className="mt-2 text-xs font-semibold text-muted">Reminder {alert.reminderCount} of 3 sent {time(alert.lastReminderAt)}. Still waiting for a nurse.</p>}
       <Button className="mt-3 w-full" onClick={() => onAck(alert)}>Acknowledge<span className="sr-only"> alert for {alert.patient.name}</span></Button>
     </li>
   );
@@ -62,6 +64,7 @@ export function Dashboard() {
         description={user.role === "admin" ? "All patients and alerts in real time." : "Assigned patient status and alerts in real time."}
         action={<LiveIndicator updated={data.updatedAt.slice(11, 16)} />}
       />
+      <div className="mb-4 empty:hidden"><MonitoringBanner /></div>
       {banner && (
         <div className="mb-4 flex items-start gap-2">
           <div className="flex-1"><Notice tone={banner.tone} title={banner.title}>{banner.text}</Notice></div>
@@ -142,6 +145,7 @@ export function Dashboard() {
           )}
         </Card>
       </div>
+      <MonitoringPrototypeTool />
     </>
   );
 }

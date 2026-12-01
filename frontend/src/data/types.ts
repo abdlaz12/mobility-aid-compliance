@@ -13,6 +13,8 @@ export type Alert = {
   patient: { id: number; code: string; name: string; initials: string };
   detection: { roomId: string; aidLabel: string; aidConfidence: number; timestamp: string };
   acknowledgedBy: { name: string } | null;
+  /** Reminders sent while nobody acknowledged an escalated or emergency alert (the backend sends at most 3). */
+  reminderCount: number; lastReminderAt: string | null;
 };
 export type PatientCard = {
   id: number; code: string; name: string; initials: string; room: string | null; prescribedAid: string | null;
@@ -22,18 +24,20 @@ export type ReviewItem = {
   id: number; roomId: string; aidLabel: string; aidConfidence: number; identityConfidence: number; timestamp: string;
   patient: { code: string; initials: string } | null;
 };
-export type Delivery = { channel: "log" | "pushover"; status: "queued" | "sent" | "failed" | "skipped"; attempts: number };
+export type Delivery = { channel: "log" | "pushover" | "none"; status: "queued" | "sent" | "failed" | "skipped"; attempts: number };
 // The backend does not yet say WHO each delivery went to (docs/frontend-backlog.md, B). The design shows it, so the mock has it.
-export type DeliveryRow = Delivery & { recipient: { name: string; role: "nurse" | "family" }; trigger: "intake" | "escalation" };
+export type DeliveryRow = Delivery & { recipient: { name: string; role: "nurse" | "family" }; trigger: "intake" | "escalation" | "reminder"; /** Why the last attempt failed. For the care team only, never for family. */ error?: string | null };
+/** Is monitoring running? `paused`: the detection service stopped reporting. `unknown`: it has never reported. */
+export type Monitoring = { state: "ok" | "paused" | "unknown"; lastSeenAt: string | null };
 export type DetectionRow = {
   id: number; patientId: number | null; roomId: string; aidLabel: string; aidConfidence: number; identityConfidence: number;
   timestamp: string; needsReview: boolean;
 };
 export type Settings = {
-  identityConfidenceThreshold: number; aidConfidenceThreshold: number; cooldownMinutes: number; ackTimeoutMinutes: number;
+  identityConfidenceThreshold: number; aidConfidenceThreshold: number; cooldownMinutes: number; ackTimeoutMinutes: number; reminderMinutes: number; heartbeatTimeoutMinutes: number;
   routing: { warning: ("nurse" | "family")[]; escalated: ("nurse" | "family")[]; emergency: ("nurse" | "family")[] };
 };
-export type UserRow = { id: number; name: string; email: string; role: Role; isActive: boolean; patientCount: number };
+export type UserRow = { id: number; name: string; email: string; role: Role; isActive: boolean; patientCount: number; hasPushoverKey: boolean };
 export type ReidSample = { id: number; aid: string; isAssisted: boolean; embeddingRef: string; createdAt: string };
 export type PatientAdmin = {
   id: number; code: string; name: string; initials: string; age: number | null; status: "active" | "discharged";

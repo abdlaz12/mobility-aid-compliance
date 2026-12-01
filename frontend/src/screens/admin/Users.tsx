@@ -15,17 +15,26 @@ export function AdminUsers() {
   const { users } = useAdmin();
   const nav = useNavigate();
   const badge = (active: boolean) => <StatusBadge status={active ? "Active" : "Inactive"} />;
+  // Someone who is assigned to a patient but has no Pushover key cannot be notified at all. The admin must see that.
+  const unreachable = users.filter((u) => u.isActive && u.role !== "admin" && u.patientCount > 0 && !u.hasPushoverKey);
   return (
     <>
       <PageHeader eyebrow="Administration" title="Users" description="Manage access for nurses, family members, and admins." action={<Button size="large" onClick={() => nav("/admin/users/new")}>Add user</Button>} />
+      {unreachable.length > 0 && (
+        <div className="mb-5">
+          <Notice tone="warning" title={`${unreachable.length} ${unreachable.length === 1 ? "person cannot" : "people cannot"} be notified`}>
+            {unreachable.map((u) => u.name).join(", ")} {unreachable.length === 1 ? "has" : "have"} no Pushover key, so alerts will show as failed for {unreachable.length === 1 ? "them" : "them"}. Ask them to add it under Account.
+          </Notice>
+        </div>
+      )}
       <div className="hidden overflow-hidden rounded-xl border border-border bg-surface md:block">
         <table className="w-full border-collapse text-sm">
-          <thead className="bg-surface-subtle"><tr>{["Name", "Email", "Role", "Patients", "Status"].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr></thead>
+          <thead className="bg-surface-subtle"><tr>{["Name", "Email", "Role", "Patients", "Pushover", "Status"].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-border">
             {users.map((u) => (
               <tr key={u.id}>
                 <td className="px-4 py-2"><Link to={`/admin/users/${u.id}`} className={textLink}>{u.name}</Link></td>
-                <td className="px-4 py-2">{u.email}</td><td className="px-4 py-2">{ROLE_LABEL[u.role]}</td><td className="px-4 py-2">{u.patientCount}</td><td className="px-4 py-2">{badge(u.isActive)}</td>
+                <td className="px-4 py-2">{u.email}</td><td className="px-4 py-2">{ROLE_LABEL[u.role]}</td><td className="px-4 py-2">{u.patientCount}</td><td className="px-4 py-2">{u.role === "admin" ? "—" : u.hasPushoverKey ? "Set" : "Not set"}</td><td className="px-4 py-2">{badge(u.isActive)}</td>
               </tr>
             ))}
           </tbody>
@@ -35,7 +44,7 @@ export function AdminUsers() {
         {users.map((u) => (
           <li key={u.id} className="grid gap-1 rounded-xl border border-border bg-surface p-4">
             <div className="flex items-center justify-between gap-2"><Link to={`/admin/users/${u.id}`} className={textLink}>{u.name}</Link>{badge(u.isActive)}</div>
-            <p className="text-xs text-muted">{u.email}</p><p className="text-xs text-muted">{ROLE_LABEL[u.role]} · {u.patientCount} patient{u.patientCount === 1 ? "" : "s"}</p>
+            <p className="text-xs text-muted">{u.email}</p><p className="text-xs text-muted">{ROLE_LABEL[u.role]} · {u.patientCount} patient{u.patientCount === 1 ? "" : "s"}{u.role === "admin" ? "" : ` · Pushover ${u.hasPushoverKey ? "set" : "not set"}`}</p>
           </li>
         ))}
       </ul>

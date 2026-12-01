@@ -22,6 +22,7 @@ function stepsFor(a: Alert, deliveries: DeliveryRow[]): Step[] {
       : a.status === "pending"
         ? { title: "Escalated", detail: a.ackDeadline ? `If nobody acknowledges before ${time(a.ackDeadline)}` : "If nobody acknowledges in time", at: null, state: "future" }
         : { title: "Escalated", detail: "Not needed: acknowledged in time", at: null, state: "skipped" },
+    ...(a.reminderCount > 0 ? [{ title: "Reminders", detail: `${a.reminderCount} of at most 3 sent, every 10 minutes, while nobody acknowledges`, at: a.lastReminderAt, state: "done" as const }] : []),
     a.acknowledgedAt
       ? { title: "Acknowledged", detail: `by ${a.acknowledgedBy?.name ?? "a nurse"}`, at: a.acknowledgedAt, state: "done" }
       : { title: "Acknowledged", detail: "Waiting for a nurse", at: null, state: "future" },
@@ -107,7 +108,8 @@ export function AlertDetail() {
                 <li key={i} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
                   <div className="min-w-0">
                     <p className="font-bold">{d.recipient.name}</p>
-                    <p className="text-xs text-muted">{d.recipient.role === "nurse" ? "Nurse" : "Family"} · {d.trigger === "escalation" ? "Escalation" : "First alert"}{d.status === "failed" ? ` · ${d.attempts} attempts` : ""}</p>
+                    <p className="text-xs text-muted">{d.recipient.role === "nurse" ? "Nurse" : "Family"} · {{ intake: "First alert", escalation: "Escalation", reminder: "Reminder" }[d.trigger]}{d.status === "failed" && d.attempts > 0 ? ` · ${d.attempts} attempt${d.attempts === 1 ? "" : "s"}` : ""}</p>
+                    {d.status === "failed" && d.error && <p className="mt-1 text-xs font-semibold text-emergency">{d.error}</p>}
                   </div>
                   <DeliveryBadge status={d.status} />
                 </li>

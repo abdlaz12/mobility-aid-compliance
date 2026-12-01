@@ -3,8 +3,8 @@ import { AlertBadge, Button, Card, Icon, Input, Notice, PageHeader, SectionHeade
 import { DEFAULT_SETTINGS, useAdmin } from "../../data/admin";
 import type { Settings } from "../../data/types";
 
-type Draft = { identity: string; aid: string; cooldown: string; ack: string };
-const toDraft = (s: Settings): Draft => ({ identity: s.identityConfidenceThreshold.toFixed(2), aid: s.aidConfidenceThreshold.toFixed(2), cooldown: String(s.cooldownMinutes), ack: String(s.ackTimeoutMinutes) });
+type Draft = { identity: string; aid: string; cooldown: string; ack: string; reminder: string; heartbeat: string };
+const toDraft = (s: Settings): Draft => ({ identity: s.identityConfidenceThreshold.toFixed(2), aid: s.aidConfidenceThreshold.toFixed(2), cooldown: String(s.cooldownMinutes), ack: String(s.ackTimeoutMinutes), reminder: String(s.reminderMinutes), heartbeat: String(s.heartbeatTimeoutMinutes) });
 
 export function AdminSettings() {
   const { settings, saveSettings } = useAdmin();
@@ -18,7 +18,7 @@ export function AdminSettings() {
   const errors: Partial<Record<keyof Draft, string>> = {};
   for (const k of ["identity", "aid"] as const) if (!(num(draft[k]) >= 0 && num(draft[k]) <= 1) || draft[k] === "") errors[k] = "Enter a number from 0 to 1.";
   // Same limits as the backend: cooldown 0 to 1440 minutes (0 means no cooldown), acknowledgement timeout 1 to 1440.
-  for (const [k, min] of [["cooldown", 0], ["ack", 1]] as const) if (draft[k] === "" || !Number.isInteger(num(draft[k])) || num(draft[k]) < min || num(draft[k]) > 1440) errors[k] = `Enter whole minutes from ${min} to 1440.`;
+  for (const [k, min] of [["cooldown", 0], ["ack", 1], ["reminder", 0], ["heartbeat", 1]] as const) if (draft[k] === "" || !Number.isInteger(num(draft[k])) || num(draft[k]) < min || num(draft[k]) > 1440) errors[k] = `Enter whole minutes from ${min} to 1440.`;
   const valid = Object.keys(errors).length === 0;
 
   const field = (k: keyof Draft, label: string, extra: Record<string, string>, note: string) => {
@@ -46,6 +46,13 @@ export function AdminSettings() {
             {field("aid", "Aid confidence threshold", {}, "")}
             {field("cooldown", "Repeat-alert cooldown in minutes", {}, " minutes")}
             {field("ack", "Acknowledgement timeout in minutes", {}, " minutes. Warnings escalate after this time")}
+          </div>
+        </Card>
+        <Card>
+          <SectionHeader title="Reminders and monitoring" description="What happens when nobody reacts, and when the detection service goes quiet." />
+          <div className="grid gap-5 md:grid-cols-2">
+            {field("reminder", "Reminder interval in minutes", {}, " minutes. An escalated or emergency alert nobody acknowledged is sent again this often, at most 3 times. 0 turns reminders off")}
+            {field("heartbeat", "Detection service offline after (minutes)", {}, " minutes. After this much silence, admins and nurses are told that monitoring is paused")}
           </div>
         </Card>
         <Card>
@@ -77,7 +84,7 @@ export function AdminSettings() {
         </Card>
         <Card className="flex flex-wrap items-center justify-end gap-3">
           <Button variant="secondary" disabled={JSON.stringify(draft) === JSON.stringify(defaults)} onClick={() => { setDraft(defaults); setSaved(false); }}>Reset all to defaults</Button>
-          <Button disabled={!dirty || !valid} onClick={() => { saveSettings({ ...settings, identityConfidenceThreshold: num(draft.identity), aidConfidenceThreshold: num(draft.aid), cooldownMinutes: num(draft.cooldown), ackTimeoutMinutes: num(draft.ack) }); setSaved(true); }}>Save settings</Button>
+          <Button disabled={!dirty || !valid} onClick={() => { saveSettings({ ...settings, identityConfidenceThreshold: num(draft.identity), aidConfidenceThreshold: num(draft.aid), cooldownMinutes: num(draft.cooldown), ackTimeoutMinutes: num(draft.ack), reminderMinutes: num(draft.reminder), heartbeatTimeoutMinutes: num(draft.heartbeat) }); setSaved(true); }}>Save settings</Button>
         </Card>
       </div>
     </>

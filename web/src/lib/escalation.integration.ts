@@ -16,6 +16,10 @@ type Mods = {
   processDetection: typeof import("./detection-intake").processDetection;
   escalateOverdueAlerts: typeof import("./escalation").escalateOverdueAlerts;
   deliverQueued: typeof import("./notify/queue").deliverQueued;
+  remindUnacknowledged: typeof import("./escalation").remindUnacknowledged;
+  heartbeat: typeof import("./heartbeat");
+  channels: typeof import("./notify/channels");
+  settings: typeof import("./settings");
 };
 let m: Mods;
 const PAST = () => new Date(Date.now() - 60_000);
@@ -51,15 +55,17 @@ before(async () => {
   copyFileSync(src, path.join(dir, "test.db"));
   process.env.DATABASE_URL = `file:${path.join(dir, "test.db")}`;
   process.env.COOLDOWN_MINUTES = "0"; // the tests below create several warnings for one patient; cooldown has its own tests
-  const [{ prisma }, { processDetection }, { escalateOverdueAlerts }, { deliverQueued }, reid] = await Promise.all([
-    import("./prisma"), import("./detection-intake"), import("./escalation"), import("./notify/queue"), import("./reid"),
+  const [{ prisma }, { processDetection }, { escalateOverdueAlerts, remindUnacknowledged }, { deliverQueued }, reid, heartbeat, channels, settings] = await Promise.all([
+    import("./prisma"), import("./detection-intake"), import("./escalation"), import("./notify/queue"), import("./reid"), import("./heartbeat"), import("./notify/channels"), import("./settings"),
   ]);
-  m = { prisma, processDetection, escalateOverdueAlerts, deliverQueued, reid };
+  m = { prisma, processDetection, escalateOverdueAlerts, deliverQueued, reid, remindUnacknowledged, heartbeat, channels, settings };
 });
 
 // Every test starts from a quiet database: no alerts, nothing queued, patients admitted.
 beforeEach(async () => {
   await m.prisma.notification.deleteMany();
+  await m.prisma.systemEvent.deleteMany();
+  await m.prisma.serviceStatus.deleteMany();
   await m.prisma.setting.deleteMany(); // every test starts from the defaults and the environment
   await m.prisma.alert.deleteMany(); // old alerts would count as part of an episode (cooldown)
   await m.prisma.patient.updateMany({ data: { status: "active" } });
@@ -434,4 +440,208 @@ test("notifications: only intake notifications count towards the latency target"
   const byTrigger = (t: string) => all.filter((n) => n.trigger === t).length;
   assert.deepEqual([byTrigger("intake"), byTrigger("escalation")], [1, 2]);
   assert.ok(all.every((n) => n.status === "sent" && n.sentAt !== null), "sent notifications carry their sent time");
+});
+
+// ---------------------------------------------------------------------------------------------
+// Honest delivery, reminders and the model heartbeat
+// ---------------------------------------------------------------------------------------------
+const MIN = 60_000;
+const ago = (minutes: number) => new Date(Date.now() - minutes * MIN);
+
+/** Run `fn` with Pushover "configured" (the seed users have no key), then put the environment back. */
+async function withPushover<T>(fn: () => Promise<T>): Promise<T> {
+  const before = process.env.PUSHOVER_APP_TOKEN;
+  process.env.PUSHOVER_APP_TOKEN = "test-token";
+  try { return await fn(); } finally { if (before === undefined) delete process.env.PUSHOVER_APP_TOKEN; else process.env.PUSHOVER_APP_TOKEN = before; }
+}
+
+/** A warning that has already escalated, with its first notifications delivered. Returns the alert id. */
+async function escalatedAlert(escalatedMinutesAgo = 11) {
+  const id = await newWarning();
+  await m.deliverQueued({ channels: recorder().channels });
+  await m.prisma.alert.update({ where: { id }, data: { ackDeadline: PAST() } });
+  assert.equal(await m.escalateOverdueAlerts(), 1);
+  await m.deliverQueued({ channels: recorder().channels });
+  await m.prisma.alert.update({ where: { id }, data: { escalatedAt: ago(escalatedMinutesAgo) } });
+  return id;
+}
+const remindersOf = async (id: number) => (await notes(id)).filter((n) => n.trigger === "reminder");
+
+test("delivery: with Pushover on, a person without a key FAILS openly and the reason is stored", () => withPushover(async () => {
+  const id = await newWarning();
+  assert.deepEqual((await notes(id)).map((n) => n.channel), ["none"]);
+  const report = await m.deliverQueued({ channels: m.channels.defaultChannels() });
+  assert.deepEqual([report.sent, report.failed], [0, 1]);
+  const [n] = await notes(id);
+  assert.equal(n.status, "failed");
+  assert.match(n.error ?? "", /no Pushover key/);
+  assert.equal(n.sentAt, null, "never marked as sent");
+}));
+
+test("delivery: without Pushover (development) the log channel still counts as sent", async () => {
+  const id = await newWarning();
+  assert.deepEqual((await notes(id)).map((n) => n.channel), ["log"]);
+  await m.deliverQueued({ channels: m.channels.defaultChannels({}) });
+  assert.equal((await notes(id))[0].status, "sent");
+});
+
+test("delivery: a retried failure keeps its reason, and a later success clears it", async () => {
+  const id = await newWarning();
+  const failing = recorder({ ok: false, retry: true, error: "Pushover is not accepting messages right now (HTTP 503)." });
+  await m.deliverQueued({ channels: failing.channels });
+  let [n] = await notes(id);
+  assert.deepEqual([n.status, n.error], ["queued", "Pushover is not accepting messages right now (HTTP 503)."]);
+  await m.prisma.notification.update({ where: { id: n.id }, data: { lastAttemptAt: ago(60) } });
+  await m.deliverQueued({ channels: recorder().channels });
+  [n] = await notes(id);
+  assert.deepEqual([n.status, n.error], ["sent", null]);
+});
+
+test("delivery: the link to the alert goes only into messages, only when PUBLIC_BASE_URL is set, and family gets /home", async () => {
+  const id = await newWarning();
+  await m.prisma.alert.update({ where: { id }, data: { ackDeadline: PAST() } });
+  await m.escalateOverdueAlerts();
+  const before = process.env.PUBLIC_BASE_URL;
+  process.env.PUBLIC_BASE_URL = "https://care.example.org/";
+  try {
+    const rec = recorder();
+    await m.deliverQueued({ channels: rec.channels });
+    const urls = rec.sent.map((s) => s.msg.url).sort();
+    assert.ok(urls.includes(`https://care.example.org/alerts/${id}`));
+    assert.ok(urls.includes("https://care.example.org/home"));
+    assert.ok(urls.every((u) => !u?.includes("P-0042") && !u?.includes("Demo")), "no personal data in a link");
+  } finally { if (before === undefined) delete process.env.PUBLIC_BASE_URL; else process.env.PUBLIC_BASE_URL = before; }
+});
+
+test("reminders: an escalated alert nobody acknowledged is sent again to nurse and family, once it is due", async () => {
+  const id = await escalatedAlert(11);
+  assert.equal(await m.remindUnacknowledged(), 1);
+  assert.deepEqual(emailsOf(await remindersOf(id)), ["family@example.test", "nurse@example.test"]);
+  const rec = recorder();
+  await m.deliverQueued({ channels: rec.channels });
+  assert.ok(rec.sent.every((s) => s.msg.title.startsWith("Reminder 1: ESCALATED")));
+  const a = await m.prisma.alert.findUniqueOrThrow({ where: { id } });
+  assert.deepEqual([a.reminderCount, a.lastReminderAt !== null], [1, true]);
+});
+
+test("reminders: not before they are due, and not twice in a row", async () => {
+  const id = await escalatedAlert(5);
+  assert.equal(await m.remindUnacknowledged(), 0, "5 minutes after escalating is too early for a 10 minute interval");
+  await m.prisma.alert.update({ where: { id }, data: { escalatedAt: ago(11) } });
+  assert.equal(await m.remindUnacknowledged(), 1);
+  assert.equal(await m.remindUnacknowledged(), 0, "the next one is a full interval after this one");
+});
+
+test("reminders: at most three, ten minutes apart", async () => {
+  const id = await escalatedAlert(11);
+  for (let i = 1; i <= 3; i++) {
+    assert.equal(await m.remindUnacknowledged(), 1, `reminder ${i}`);
+    await m.prisma.alert.update({ where: { id }, data: { lastReminderAt: ago(11) } });
+  }
+  assert.equal(await m.remindUnacknowledged(), 0, "no fourth reminder");
+  assert.equal((await m.prisma.alert.findUniqueOrThrow({ where: { id } })).reminderCount, 3);
+});
+
+test("reminders: acknowledging stops them, and a queued reminder is skipped", async () => {
+  const id = await escalatedAlert(11);
+  assert.equal(await m.remindUnacknowledged(), 1);
+  await m.prisma.alert.update({ where: { id }, data: { status: "acknowledged", acknowledgedAt: new Date() } });
+  const report = await m.deliverQueued({ channels: recorder().channels });
+  assert.deepEqual([report.sent, report.skipped], [0, 2]);
+  await m.prisma.alert.update({ where: { id }, data: { lastReminderAt: ago(11) } });
+  assert.equal(await m.remindUnacknowledged(), 0);
+});
+
+test("reminders: 0 minutes turns them off, and the interval is a setting", async () => {
+  const id = await escalatedAlert(11);
+  await m.settings.saveSettings({ reminderMinutes: 0 }, 1);
+  assert.equal(await m.remindUnacknowledged(), 0);
+  await m.settings.saveSettings({ reminderMinutes: 30 }, 1);
+  assert.equal(await m.remindUnacknowledged(), 0, "11 minutes is too early for a 30 minute interval");
+  await m.prisma.alert.update({ where: { id }, data: { escalatedAt: ago(31) } });
+  assert.equal(await m.remindUnacknowledged(), 1);
+});
+
+test("reminders: an emergency is reminded too, a plain warning and a discharged patient are not", async () => {
+  const r = await m.processDetection(ev("P-0042", "walker", "fall_indication"));
+  const emergency = (await m.prisma.alert.findFirstOrThrow({ where: { detectionId: r.detectionId } })).id;
+  await m.prisma.alert.update({ where: { id: emergency }, data: { createdAt: ago(11) } });
+  const warning = await newWarning();
+  await m.prisma.alert.update({ where: { id: warning }, data: { createdAt: ago(60) } });
+  assert.equal(await m.remindUnacknowledged(), 1, "only the emergency");
+  assert.equal((await remindersOf(warning)).length, 0);
+  await m.prisma.alert.update({ where: { id: emergency }, data: { lastReminderAt: ago(11) } });
+  await m.prisma.patient.updateMany({ where: { code: "P-0042" }, data: { status: "discharged" } });
+  assert.equal(await m.remindUnacknowledged(), 0, "a discharged patient is not monitored");
+});
+
+test("reminders: two runs at the same moment remind exactly once", async () => {
+  const id = await escalatedAlert(11);
+  const counts = await Promise.all([m.remindUnacknowledged(), m.remindUnacknowledged()]);
+  assert.equal(counts[0] + counts[1], 1);
+  assert.equal((await remindersOf(id)).length, 2, "one reminder for the nurse and one for the family, not two rounds");
+});
+
+test("heartbeat: before the service has ever reported there is nothing to compare, so no outage", async () => {
+  assert.equal((await m.heartbeat.monitoringStatus()).state, "unknown");
+  assert.equal(await m.heartbeat.checkMonitoring(), "none");
+  assert.equal(await m.prisma.systemEvent.count(), 0);
+});
+
+test("heartbeat: a recent report is ok, a silent service is paused after the timeout (a setting)", async () => {
+  await m.heartbeat.recordHeartbeat("seg-1+aid-2+reid-3", ago(2));
+  const ok = await m.heartbeat.monitoringStatus();
+  assert.deepEqual([ok.state, ok.modelVersion, ok.timeoutMinutes], ["ok", "seg-1+aid-2+reid-3", 3]);
+  await m.heartbeat.recordHeartbeat(undefined, ago(5));
+  assert.equal((await m.heartbeat.monitoringStatus()).state, "paused");
+  await m.settings.saveSettings({ heartbeatTimeoutMinutes: 10 }, 1);
+  assert.equal((await m.heartbeat.monitoringStatus()).state, "ok", "a longer timeout makes 5 minutes of silence fine");
+});
+
+test("heartbeat: when the service goes quiet the admins and nurses are told once, the family is not", async () => {
+  await m.heartbeat.recordHeartbeat("v1", ago(10));
+  assert.equal(await m.heartbeat.checkMonitoring(), "opened");
+  const events = await m.prisma.systemEvent.findMany({ include: { notifications: { include: { user: true } } } });
+  assert.equal(events.length, 1);
+  const who = events[0].notifications.map((n) => n.user.role);
+  assert.ok(who.includes("admin") && who.includes("nurse"));
+  assert.ok(!who.includes("family"));
+  assert.ok(events[0].notifications.every((n) => n.trigger === "system" && n.alertId === null));
+  assert.equal(await m.heartbeat.checkMonitoring(), "none", "an ongoing outage is not announced again");
+  assert.equal(await m.prisma.systemEvent.count(), 1);
+  const rec = recorder();
+  await m.deliverQueued({ channels: rec.channels });
+  assert.ok(rec.sent.length > 0 && rec.sent.every((s) => /monitoring paused/.test(s.msg.title)));
+  assert.ok(rec.sent.every((s) => /NOT being monitored/.test(s.msg.body)));
+});
+
+test("heartbeat: when it reports again the outage closes, and messages not yet sent are skipped", async () => {
+  await m.heartbeat.recordHeartbeat("v1", ago(10));
+  await m.heartbeat.checkMonitoring();
+  await m.heartbeat.recordHeartbeat("v1");
+  const [event] = await m.prisma.systemEvent.findMany();
+  assert.notEqual(event.resolvedAt, null);
+  const report = await m.deliverQueued({ channels: recorder().channels });
+  assert.equal(report.sent, 0);
+  assert.ok(report.skipped > 0);
+  assert.equal((await m.heartbeat.monitoringStatus()).state, "ok");
+  // A second outage later is a new event with new messages.
+  await m.heartbeat.recordHeartbeat("v1", ago(10));
+  assert.equal(await m.heartbeat.checkMonitoring(), "opened");
+  assert.equal(await m.prisma.systemEvent.count(), 2);
+});
+
+test("heartbeat: an inactive nurse is not told", async () => {
+  await m.prisma.user.update({ where: { email: "nurse2@example.test" }, data: { isActive: false } });
+  try {
+    await m.heartbeat.recordHeartbeat("v1", ago(10));
+    await m.heartbeat.checkMonitoring();
+    const to = await m.prisma.notification.findMany({ where: { trigger: "system" }, include: { user: true } });
+    assert.ok(!to.some((n) => n.user.email === "nurse2@example.test"));
+  } finally { await m.prisma.user.update({ where: { email: "nurse2@example.test" }, data: { isActive: true } }); }
+});
+
+test("heartbeat: unreachable caregivers are counted only while Pushover is on", async () => {
+  assert.equal(await m.heartbeat.unreachableCaregivers({}), 0);
+  assert.ok((await m.heartbeat.unreachableCaregivers({ PUSHOVER_APP_TOKEN: "t" })) > 0, "the seeded users have no key");
 });

@@ -24,15 +24,15 @@ Test names: *unit* = `web/src/lib/*.test.ts`, *integration* = `web/src/lib/escal
 | FR4.2 Warning without the prescribed aid | Done | unit, replay |
 | FR4.3 Emergency from a fall indication | Done | unit, replay. Only an externally supplied event, as the proposal says. |
 | FR4.4 routing by level and caregiver list | Done | integration, unit. Routing is configurable. |
-| FR5.1 push to the nurse on a Warning | Partial | Queue, retry and the Pushover adapter are tested (adapter against a simulated service). Not yet tried with a real Pushover account. |
-| FR5.2 push to nurse and family on Escalated or Emergency | Partial | As FR5.1 |
+| FR5.1 push to the nurse on a Warning | Partial | Queue, retry and the Pushover adapter are tested against a simulated service, including refused keys, refused tokens, 429 and 5xx, and a person without a key (shown as failed, never as sent). Not yet tried with a real account: run `node web/scripts/try-pushover.mjs <user key> --send` with your own token. |
+| FR5.2 push to nurse and family on Escalated or Emergency | Partial | As FR5.1, plus reminders (every 10 minutes, at most 3) while nobody acknowledges: integration |
 | FR5.3 explicit acknowledgement | Partial | Nurse and admin acknowledge. Open question: should family members acknowledge too? (access) |
 | FR5.4 unacknowledged Warning escalates | Done | integration (100 of 100 escalate, nothing else does, concurrent runs escalate once), live check of the background loop |
 | FR6 audio reminders (stretch) | Not started | |
 | FR7 activity recognition (stretch) | Not started | |
 | FR8 mobility trends (stretch) | Not started | |
 | FR9.1 real-time dashboard | Partial | Dashboard works and refreshes every 15 s. No push channel (Server-Sent Events or Socket.io undecided). |
-| FR9.2 role-based access | Done | access (the 239 access checks cover every role against every endpoint area) |
+| FR9.2 role-based access | Done | access (the 253 access checks cover every role against every endpoint area) |
 | FR9.3 weekly reports (stretch) | Not started | |
 | FR9.4 trend charts (stretch) | Not started | |
 | FR10 person segmentation | Not applicable | ML contribution, not in the web system. `ml/pipeline` wires segmentation and masking to classification and ReID (16 unit tests, stand-in models) |
@@ -51,6 +51,7 @@ Test names: *unit* = `web/src/lib/*.test.ts`, *integration* = `web/src/lib/escal
 | NFR3.3 minimal notification content | Done | unit (no full name, room, aid, time, initials and code) |
 | NFR4.1 store before notifying | Done | integration, access |
 | NFR4.2 queue and retry | Done | integration (retry with backoff, permanent failure, concurrent delivery) |
+| NFR4.3 (added) the care team learns when monitoring stops | Done, with limits | integration, access (heartbeat, one outage event, admins and nurses told once, resolved on the next report). The pipeline sends the heartbeat (`ml/pipeline`). Unproven against a real pipeline. |
 | NFR5.1 intake decoupled from the notification engine | Partial | Delivery runs after the response from a database queue, not a separate event queue. |
 | NFR5.2 settings configurable without redeploy | Done | unit, integration, access (thresholds, cooldown, timeout, routing) |
 | NFR6.1 training on DRAC, inference on a Carleton server | Not applicable | Deployment of the ML side |

@@ -85,7 +85,7 @@ The pipeline sends the best match with its real confidence. It does **not** appl
 | Web rejects an event (4xx) | Logged, not retried (a retry cannot fix it) |
 | Gallery cannot be fetched | The last gallery is kept; the pipeline logs the age of its gallery |
 | A model fails on one person | That person is skipped for that frame; the other people are still processed |
-| The whole pipeline stops | **Nobody is alerted and the web system cannot tell.** See open question 5 |
+| The whole pipeline stops | The web system notices: no heartbeat or detection for 3 minutes (setting) opens a `model_offline` event and tells admins and nurses once |
 
 ## Open questions for Sean Kirkby and for you
 
@@ -95,6 +95,6 @@ These decide the last 10 percent of the connection. Each has a safe default in t
 2. **Class names.** The exact aid labels the classifier outputs (the schema and the database use `none, cane, crutches, walker, wheelchair`).
 3. **ReID output.** Embedding size, and whether to compare with cosine or Euclidean distance. The code assumes cosine on L2-normalised vectors.
 4. **Does the classifier want a masked cloud or the whole frame?** The design assumes one masked person per call.
-5. **Heartbeat.** Should the pipeline send a heartbeat so the dashboard can show "monitoring paused"? This is the one failure that is silent today. It is a small addition to both sides.
+5. **Heartbeat (done).** The pipeline calls `POST /api/model/heartbeat` every 30 s; the web system shows "monitoring paused" and notifies the care team after 3 minutes of silence. Still to check: what the real inference host does when a GPU stalls without the process exiting (the heartbeat should come from the same loop that runs the models, which it does here).
 6. **Enrolment through the web page.** The upload screen in the admin interface could forward files to the inference server instead of the command line. That needs a small authenticated upload endpoint on the inference server and a decision about who may reach it.
 7. **Confidence of identity.** Cosine similarity is not a probability. If the web thresholds are to mean something, the match score should be calibrated on held-out data (part of the evaluation chapter).

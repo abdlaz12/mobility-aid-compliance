@@ -10,6 +10,10 @@ export type Settings = {
   aidConfidenceThreshold: number;
   cooldownMinutes: number;
   ackTimeoutMinutes: number;
+  /** An escalated or emergency alert nobody has acknowledged is sent again this often (0 turns reminders off). */
+  reminderMinutes: number;
+  /** The model service counts as offline when it has not reported for this long. */
+  heartbeatTimeoutMinutes: number;
   routing: Routing;
 };
 
@@ -19,6 +23,8 @@ export const DEFAULTS: Settings = {
   aidConfidenceThreshold: 0.6,
   cooldownMinutes: 10,
   ackTimeoutMinutes: 10,
+  reminderMinutes: 10,
+  heartbeatTimeoutMinutes: 3,
   routing: { warning: ["nurse"], escalated: ["nurse", "family"], emergency: ["nurse", "family"] },
 };
 
@@ -27,6 +33,8 @@ const ENV_NAMES: Partial<Record<keyof Settings, string>> = {
   aidConfidenceThreshold: "AID_CONFIDENCE_THRESHOLD",
   cooldownMinutes: "COOLDOWN_MINUTES",
   ackTimeoutMinutes: "ACK_TIMEOUT_MINUTES",
+  reminderMinutes: "REMINDER_MINUTES",
+  heartbeatTimeoutMinutes: "HEARTBEAT_TIMEOUT_MINUTES",
 };
 
 type Env = Record<string, string | undefined>;
@@ -39,6 +47,8 @@ const RANGES = {
   aidConfidenceThreshold: { min: 0, max: 1, label: "Aid confidence threshold" },
   cooldownMinutes: { min: 0, max: 1440, label: "Cooldown (minutes, 0 turns it off)" },
   ackTimeoutMinutes: { min: 1, max: 1440, label: "Acknowledgement timeout (minutes)" },
+  reminderMinutes: { min: 0, max: 1440, label: "Reminder interval (minutes, 0 turns reminders off)" },
+  heartbeatTimeoutMinutes: { min: 1, max: 1440, label: "Detection service offline after (minutes)" },
 } as const;
 
 function validRouting(v: unknown): v is Routing {

@@ -158,6 +158,8 @@ model Alert {
   acknowledgedById  Int?
   acknowledgedAt    DateTime?
   closedAt          DateTime? // set when an acknowledged alert is closed because the patient was seen with the prescribed aid again
+  reminderCount     Int       @default(0) // how many reminders went out for an unacknowledged escalated or emergency alert
+  lastReminderAt    DateTime?
 
   patient        Patient        @relation(fields: [patientId], references: [id])
   detection      Detection      @relation(fields: [detectionId], references: [id])
@@ -170,7 +172,8 @@ model Alert {
 
 model Notification {
   id            Int       @id @default(autoincrement())
-  alertId       Int
+  alertId       Int? // an alert notification ...
+  systemEventId Int? // ... or a notification about the system itself (the model service went quiet)
   userId        Int // recipient
   channel       String // log (development) / pushover / web_push / sms / email
   status        String    @default("queued") // queued / sent / failed / skipped (alert was acknowledged first)
@@ -178,10 +181,12 @@ model Notification {
   lastAttemptAt DateTime?
   createdAt     DateTime  @default(now())
   sentAt        DateTime? // when the channel accepted it; with Detection.receivedAt this gives the NFR1.1 latency
-  trigger       String    @default("intake") // intake / escalation: only intake notifications count for NFR1.1
+  trigger       String    @default("intake") // intake / escalation / reminder / system: only intake notifications count for NFR1.1
+  error         String? // why the last attempt failed, for the care team to read. Never contains keys or names
 
-  alert Alert @relation(fields: [alertId], references: [id], onDelete: Cascade)
-  user  User  @relation(fields: [userId], references: [id])
+  alert       Alert?       @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  systemEvent SystemEvent? @relation(fields: [systemEventId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id])
 
   @@map("notifications")
 }
@@ -208,4 +213,28 @@ model Setting {
   updatedById Int?
 
   @@map("settings")
+}
+
+/// Something wrong with the system as a whole, not with one patient. Opened when the model service stops reporting,
+/// resolved when it reports again. One open event per kind, so an outage notifies the admins once.
+model SystemEvent {
+  id         Int       @id @default(autoincrement())
+  kind       String // model_offline
+  openedAt   DateTime  @default(now())
+  resolvedAt DateTime?
+  detail     String?
+
+  notifications Notification[]
+
+  @@index([kind, resolvedAt])
+  @@map("system_events")
+}
+
+/// Last time a part of the system reported in. Key "model" is the model service (POST /api/model/heartbeat).
+model ServiceStatus {
+  key       String   @id
+  seenAt    DateTime
+  detail    String? // model_version as the service reported it
+
+  @@map("service_status")
 }

@@ -119,15 +119,16 @@ export async function getAlert(user: SessionUser, id: number) {
     include: {
       patient: { select: { id: true, code: true, name: true, initials: true } },
       detection: true,
-      notifications: { orderBy: { id: "asc" }, select: { channel: true, status: true, attempts: true, lastAttemptAt: true, trigger: true, user: { select: { name: true, role: true } } } },
+      notifications: { orderBy: { id: "asc" }, select: { channel: true, status: true, attempts: true, lastAttemptAt: true, trigger: true, error: true, user: { select: { name: true, role: true } } } },
     },
   });
   if (!alert) throw new HttpError(404, "Alert not found");
   const inScope = await prisma.patient.count({ where: { id: alert.patientId, ...patientScope(user) } });
   if (!inScope || (user.role === "family" && alert.level === "info")) throw new HttpError(403, "Not allowed");
   // Who each notification went to is for the care team. Family sees that messages went out, not to whom.
-  const notifications = alert.notifications.map(({ user: recipient, ...n }) =>
-    user.role === "family" ? n : { ...n, recipient: { name: recipient.name, role: recipient.role } });
+  // The reason a message failed can name a person's missing key, so it is for the care team as well.
+  const notifications = alert.notifications.map(({ user: recipient, error, ...n }) =>
+    user.role === "family" ? n : { ...n, error, recipient: { name: recipient.name, role: recipient.role } });
   return { ...alert, notifications };
 }
 
@@ -379,4 +380,17 @@ export async function getPatientHistory(user: SessionUser, id: number, limit = 5
     alerts,
     detections,
   };
+}
+
+/**
+ * Is monitoring running? Everybody who signs in may ask (a family member should know when nobody is watching);
+ * what is shown grows with the role: the care team sees when and which model, the admin also who cannot be reached.
+ */
+export async function getSystemStatus(user: SessionUser) {
+  const { monitoringStatus, unreachableCaregivers } = await import("@/lib/heartbeat");
+  const m = await monitoringStatus();
+  const base = { monitoring: m.state };
+  if (user.role === "family") return base;
+  const care = { ...base, lastSeenAt: m.lastSeenAt, modelVersion: m.modelVersion, timeoutMinutes: m.timeoutMinutes };
+  return user.role === "admin" ? { ...care, unreachableCaregivers: await unreachableCaregivers() } : care;
 }

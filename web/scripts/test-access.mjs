@@ -283,6 +283,30 @@ try {
   check("family may not list rooms", await status(family, "/api/rooms"), 403);
   check("no session, no rooms", (await fetch(`${BASE}/api/rooms`)).status, 401);
 
+  console.log("# model heartbeat and system status");
+  const beat = (body, key = KEY) => fetch(`${BASE}/api/model/heartbeat`, { method: "POST", headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) }, body }).then((r) => r.status);
+  check("a heartbeat needs the API key", await beat("{}", ""), 401);
+  check("a wrong key is refused", await beat("{}", "not-the-key"), 401);
+  check("a session cookie does not send a heartbeat", (await call(admin, "/api/model/heartbeat", "POST", {})).status, 401);
+  check("broken JSON is a 400", await beat("{nope"), 400);
+  check("an oversized body is a 413", await beat(JSON.stringify({ model_version: "x".repeat(2000) })), 413);
+  check("the service reports in, with or without a body", [await beat(""), await beat(JSON.stringify({ model_version: "seg-1+aid-2+reid-3" }))], [200, 200]);
+  const sys = async (g) => (await (await g("/api/system/status")).json());
+  check("no session, no system status", await status(anon, "/api/system/status"), 401);
+  const adminSys = await sys(admin);
+  check("the admin sees monitoring, the model and who cannot be reached", [adminSys.monitoring, adminSys.modelVersion, typeof adminSys.unreachableCaregivers, typeof adminSys.lastSeenAt], ["ok", "seg-1+aid-2+reid-3", "number", "string"]);
+  const nurseSys = await sys(nurse);
+  check("a nurse sees monitoring and the last report, not who is unreachable", [nurseSys.monitoring, "lastSeenAt" in nurseSys, "unreachableCaregivers" in nurseSys], ["ok", true, false]);
+  check("a family member sees only whether monitoring runs", Object.keys(await sys(family)), ["monitoring"]);
+  await sendFull("P-0042", "walker");
+  check("a detection counts as a report too", (await sys(admin)).monitoring, "ok");
+  const runJobs = await fetch(`${BASE}/api/jobs/run`, { method: "POST", headers: { Authorization: `Bearer ${KEY}` } });
+  const ran = await runJobs.json();
+  check("the job run reports reminders and monitoring as well", [runJobs.status, typeof ran.reminded, ran.monitoring], [200, "number", "none"]);
+  const careDetail = await (await admin(`/api/alerts/${a42}`)).json();
+  check("the care team can read why a message failed (the field exists)", careDetail.notifications.every((n) => "error" in n), true);
+  check("family never sees that field", JSON.stringify(await (await family(`/api/alerts/${a42}`)).json()).includes('"error"'), false);
+
   console.log("# history of one patient");
   const p42 = (await (await admin("/api/patients")).json()).patients.find((p) => p.code === "P-0042").id;
   const hist = (g, id = p42) => status(g, `/api/patients/${id}/history`);

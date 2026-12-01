@@ -14,36 +14,60 @@ export const logChannel: Channel = {
   },
 };
 
+/**
+ * Used when Pushover is configured but this person has no key. Nothing can reach them, and that must show as a
+ * failure: reporting "sent" for a message nobody received would hide the problem exactly when it matters.
+ */
+export const unreachableChannel: Channel = {
+  name: "none",
+  async send() {
+    return { ok: false, retry: false, error: "This person has no Pushover key, so they could not be notified." };
+  },
+};
+
+/** Pushover answers `{status: 1}` on success and `{status: 0, errors: [...]}` on a refusal. */
+type PushoverBody = { status?: number; errors?: string[]; user?: string };
+
 /** Pushover needs no app development (docs/decisions.md). Only the minimal message content is sent. */
 export function pushoverChannel(appToken: string, fetchImpl: typeof fetch = fetch): Channel {
   return {
     name: "pushover",
     async send(to, msg) {
-      if (!to.pushoverUserKey) return { ok: false, retry: false, error: "recipient has no Pushover key" };
+      if (!to.pushoverUserKey) return { ok: false, retry: false, error: "This person has no Pushover key, so they could not be notified." };
       try {
+        const form = new URLSearchParams({ token: appToken, user: to.pushoverUserKey, title: msg.title, message: msg.body, priority: String(msg.priority) });
+        if (msg.url) { form.set("url", msg.url); form.set("url_title", msg.urlTitle ?? "Open"); }
         const res = await fetchImpl("https://api.pushover.net/1/messages.json", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({ token: appToken, user: to.pushoverUserKey, title: msg.title, message: msg.body, priority: String(msg.priority) }),
+          body: form,
           signal: AbortSignal.timeout(8000),
         });
-        if (res.ok) return { ok: true };
-        // 4xx (bad key, bad request) will not get better by retrying; 429 and 5xx might.
-        return { ok: false, retry: res.status >= 500 || res.status === 429, error: `Pushover answered HTTP ${res.status}` };
+        const body = (await res.json().catch(() => ({}))) as PushoverBody;
+        if (res.ok && body.status !== 0) return { ok: true };
+        // Messages below never repeat the key or the app token, so they are safe to show to the care team.
+        if (res.status >= 500 || res.status === 429) return { ok: false, retry: true, error: `Pushover is not accepting messages right now (HTTP ${res.status}).` };
+        if (body.user === "invalid" || body.errors?.some((e) => /user (identifier|key)/i.test(e))) {
+          return { ok: false, retry: false, error: "Pushover does not recognise this person's key. Ask them to check it in their account." };
+        }
+        if (body.errors?.some((e) => /application token/i.test(e))) return { ok: false, retry: false, error: "Pushover refused the application token. Check PUSHOVER_APP_TOKEN on the server." };
+        return { ok: false, retry: false, error: `Pushover refused the message (HTTP ${res.status}).` };
       } catch {
-        return { ok: false, retry: true, error: "network error or timeout" };
+        return { ok: false, retry: true, error: "Could not reach Pushover (network error or timeout)." };
       }
     },
   };
 }
 
-/** Which channel a recipient gets: Pushover when it is configured for them, otherwise the log. */
+/** Which channel a recipient gets. With Pushover configured, a person without a key gets the "none" channel,
+ *  which fails openly. Without Pushover (development) everybody gets the log. */
 export function channelNameFor(user: Recipient, env: Env = process.env): string {
-  return env.PUSHOVER_APP_TOKEN && user.pushoverUserKey ? "pushover" : "log";
+  if (!env.PUSHOVER_APP_TOKEN) return "log";
+  return user.pushoverUserKey ? "pushover" : "none";
 }
 
 export function defaultChannels(env: Env = process.env): Record<string, Channel> {
-  const channels: Record<string, Channel> = { log: logChannel };
+  const channels: Record<string, Channel> = { log: logChannel, none: unreachableChannel };
   if (env.PUSHOVER_APP_TOKEN) channels.pushover = pushoverChannel(env.PUSHOVER_APP_TOKEN);
   return channels;
 }

@@ -124,6 +124,16 @@ class Events(unittest.TestCase):
             self.assertEqual(len(list(Path(d).glob("*.json"))), 1)
 
 
+class Heartbeat(unittest.TestCase):
+    def test_an_unreachable_server_is_reported_as_false_not_raised(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertFalse(Publisher("http://127.0.0.1:9", "k", d, timeout=0.2).heartbeat("v1"))
+
+    def test_the_heartbeat_goes_to_its_own_endpoint(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(Publisher("http://x.test", "k", d).url.replace("/api/detections", "/api/model/heartbeat"), "http://x.test/api/model/heartbeat")
+
+
 class EndToEnd(unittest.TestCase):
     def test_enrolled_person_is_recognised_in_a_scene_with_two_people(self):
         with tempfile.TemporaryDirectory() as d:

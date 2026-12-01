@@ -33,5 +33,5 @@ export async function intakeLatency(opts: { since?: Date; limit?: number } = {})
     select: { sentAt: true, alert: { select: { detection: { select: { receivedAt: true } } } } },
   });
   // generatedAt lets a client mark "now" using the server's clock, so a measurement never depends on two clocks agreeing.
-  return { ...summarise(rows.map((r) => r.sentAt!.getTime() - r.alert.detection.receivedAt.getTime()).filter((x) => x >= 0)), generatedAt: new Date().toISOString() };
+  return { ...summarise(rows.flatMap((r) => (r.alert ? [r.sentAt!.getTime() - r.alert.detection.receivedAt.getTime()] : [])).filter((x) => x >= 0)), generatedAt: new Date().toISOString() };
 }

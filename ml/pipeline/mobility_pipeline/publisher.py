@@ -57,6 +57,18 @@ class Publisher:
         (self.spool / f"{event['event_id']}.json").write_text(json.dumps(event))
         return "spooled"
 
+    def heartbeat(self, model_version: str = "") -> bool:
+        """Tell the web system the pipeline is alive, also when nobody is in view. Without this, a stopped pipeline looks
+        like an empty room and nobody is alerted. Returns False when the web system could not be reached."""
+        body = json.dumps({"model_version": model_version[:64]}).encode() if model_version else b"{}"
+        req = urllib.request.Request(self.url.replace("/api/detections", "/api/model/heartbeat"), data=body, method="POST",
+                                     headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.key}"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:  # noqa: S310
+                return r.status == 200
+        except OSError:
+            return False
+
     def flush_spool(self) -> int:
         """Send what was kept while the web system was away. Returns how many were delivered."""
         sent = 0

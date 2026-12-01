@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildMessage } from "./notify/message";
-import { channelNameFor, pushoverChannel } from "./notify/channels";
+import { buildMessage, buildSystemMessage } from "./notify/message";
+import { channelNameFor, defaultChannels, pushoverChannel, unreachableChannel } from "./notify/channels";
 import { backoffMs, recipientTypes } from "./notify/queue";
 import { DEFAULTS } from "./settings";
 
@@ -35,7 +35,7 @@ test("backoff doubles from 30 s and is capped", () => {
 });
 test("channel choice: pushover only when both the app token and the user key exist", () => {
   assert.equal(channelNameFor({ id: 1, pushoverUserKey: "k" }, { PUSHOVER_APP_TOKEN: "t" }), "pushover");
-  assert.equal(channelNameFor({ id: 1, pushoverUserKey: null }, { PUSHOVER_APP_TOKEN: "t" }), "log");
+  assert.equal(channelNameFor({ id: 1, pushoverUserKey: null }, { PUSHOVER_APP_TOKEN: "t" }), "none", "no key while Pushover is on: fails openly instead of pretending");
   assert.equal(channelNameFor({ id: 1, pushoverUserKey: "k" }, {}), "log");
 });
 
@@ -64,4 +64,88 @@ test("pushover: 4xx is permanent, 5xx and 429 are retried, network error is retr
   assert.deepEqual(net.ok === false && net.retry, true);
   const noKey = await pushoverChannel("t", fakeFetch(200).f).send({ id: 1, pushoverUserKey: null }, buildMessage(input));
   assert.deepEqual(noKey.ok === false && noKey.retry, false);
+});
+
+test("channel choice: without Pushover everybody gets the log, key or not", () => {
+  assert.equal(channelNameFor({ id: 1, pushoverUserKey: null }, {}), "log");
+  assert.deepEqual(Object.keys(defaultChannels({})).sort(), ["log", "none"]);
+  assert.deepEqual(Object.keys(defaultChannels({ PUSHOVER_APP_TOKEN: "t" })).sort(), ["log", "none", "pushover"]);
+});
+test("the unreachable channel always fails, without retry, and says why", async () => {
+  const r = await unreachableChannel.send({ id: 1, pushoverUserKey: null }, buildMessage(input));
+  assert.deepEqual([r.ok, r.ok ? null : r.retry], [false, false]);
+  assert.match(r.ok ? "" : r.error, /no Pushover key/);
+});
+test("a reminder says which one it is and that nobody has acknowledged yet", () => {
+  const m = buildMessage({ ...input, level: "escalated", reminder: 2 });
+  assert.match(m.title, /^Reminder 2: ESCALATED: A\.A\. \(P-0042\)$/);
+  assert.match(m.body, /not acknowledged yet/);
+  assert.equal(m.priority, 1);
+  assert.doesNotMatch(buildMessage({ ...input, reminder: 0 }).title, /Reminder/);
+});
+test("a link to the alert is added only when given, and holds no personal data", () => {
+  assert.equal(buildMessage(input).url, undefined);
+  const m = buildMessage({ ...input, url: "https://care.example.org/alerts/12" });
+  assert.deepEqual([m.url, m.urlTitle], ["https://care.example.org/alerts/12", "Open the alert"]);
+});
+test("the system message tells the care team monitoring is paused, with the time of the last report", () => {
+  const m = buildSystemMessage("model_offline", new Date("2026-11-03T14:22:05Z"));
+  assert.match(m.title, /monitoring paused/);
+  assert.match(m.body, /14:22 UTC/);
+  assert.match(m.body, /NOT being monitored/);
+  assert.equal(m.priority, 1);
+});
+
+/** A fake Pushover: answers with the given status and JSON, and records what was sent. */
+function fakePushover(status: number, json: unknown) {
+  const calls: URLSearchParams[] = [];
+  const impl = (async (_url: string, init: { body: URLSearchParams }) => {
+    calls.push(init.body);
+    return new Response(JSON.stringify(json), { status });
+  }) as unknown as typeof fetch;
+  return { calls, channel: pushoverChannel("SECRET-APP-TOKEN-123", impl) };
+}
+const person = { id: 1, pushoverUserKey: "USERKEY-VALUE-987" };
+
+test("pushover: success sends title, body, priority and the link", async () => {
+  const f = fakePushover(200, { status: 1 });
+  const r = await f.channel.send(person, { ...buildMessage(input), url: "https://x.test/a/1", urlTitle: "Open the alert" });
+  assert.equal(r.ok, true);
+  assert.deepEqual([f.calls[0].get("url"), f.calls[0].get("url_title"), f.calls[0].get("priority")], ["https://x.test/a/1", "Open the alert", "0"]);
+});
+test("pushover: a 200 whose body says status 0 is a failure, not a success", async () => {
+  const r = await fakePushover(200, { status: 0, errors: ["something"] }).channel.send(person, buildMessage(input));
+  assert.equal(r.ok, false);
+});
+test("pushover: an invalid user key is permanent and the message never repeats the key", async () => {
+  const r = await fakePushover(400, { status: 0, user: "invalid", errors: ["user identifier is not a valid user, group, or subscribed user key"] }).channel.send(person, buildMessage(input));
+  assert.deepEqual([r.ok, r.ok ? null : r.retry], [false, false]);
+  assert.match(r.ok ? "" : r.error, /does not recognise this person's key/);
+  assert.ok(!(r.ok ? "" : r.error).includes("USERKEY-VALUE-987"));
+});
+test("pushover: a refused application token is permanent and names the setting to check", async () => {
+  const r = await fakePushover(400, { status: 0, token: "invalid", errors: ["application token is invalid"] }).channel.send(person, buildMessage(input));
+  assert.match(r.ok ? "" : r.error, /PUSHOVER_APP_TOKEN/);
+  assert.ok(!(r.ok ? "" : r.error).includes("SECRET-APP-TOKEN-123"), "the token itself is never shown");
+});
+test("pushover: 429 and 5xx are retried, other 4xx are not", async () => {
+  for (const [status, retry] of [[429, true], [500, true], [503, true], [400, false], [404, false]] as const) {
+    const r = await fakePushover(status, { status: 0, errors: ["x"] }).channel.send(person, buildMessage(input));
+    assert.deepEqual([status, r.ok ? null : r.retry], [status, retry]);
+  }
+});
+test("pushover: a body that is not JSON does not crash the channel", async () => {
+  const impl = (async () => new Response("<html>bad gateway</html>", { status: 502 })) as unknown as typeof fetch;
+  const r = await pushoverChannel("SECRET-APP-TOKEN-123", impl).send(person, buildMessage(input));
+  assert.deepEqual([r.ok, r.ok ? null : r.retry], [false, true]);
+});
+test("pushover: a network error is retried", async () => {
+  const impl = (async () => { throw new Error("offline"); }) as unknown as typeof fetch;
+  const r = await pushoverChannel("SECRET-APP-TOKEN-123", impl).send(person, buildMessage(input));
+  assert.deepEqual([r.ok, r.ok ? null : r.retry], [false, true]);
+});
+test("pushover: a person without a key is a permanent failure, nothing is sent", async () => {
+  const f = fakePushover(200, { status: 1 });
+  const r = await f.channel.send({ id: 1, pushoverUserKey: null }, buildMessage(input));
+  assert.deepEqual([r.ok, f.calls.length], [false, 0]);
 });

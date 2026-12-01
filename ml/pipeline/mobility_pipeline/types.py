@@ -50,6 +50,7 @@ class Config:
     smooth_window: int = 5          # frames used for the majority vote
     emit_every_s: float = 2.0       # one event per person per this many seconds
     gallery_refresh_s: float = 60.0
+    heartbeat_s: float = 30.0       # the web system treats 3 minutes of silence as 'monitoring paused'
     model_version: str = "stub"
     extra: dict = field(default_factory=dict)
 

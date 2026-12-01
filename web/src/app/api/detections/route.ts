@@ -3,6 +3,7 @@ import { checkBearerKey } from "@/lib/api-key";
 import { validateDetectionEvent } from "@/lib/detection-validator";
 import { processDetection } from "@/lib/detection-intake";
 import { deliverQueued } from "@/lib/notify/queue";
+import { recordHeartbeat } from "@/lib/heartbeat";
 import { handle, readTextLimited } from "@/lib/http";
 import { listReviewQueue, requireApiUser } from "@/lib/dal";
 
@@ -31,6 +32,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid detection event", details: result.errors }, { status: 400 });
   }
 
+  // A detection proves the service is alive, so it counts as a report (lib/heartbeat.ts).
+  await recordHeartbeat(result.event.model_version).catch(() => undefined);
   const r = await processDetection(result.event);
   // Deliver after the response is sent, so notification latency never slows intake (NFR1.1, NFR5.1).
   // Anything that fails here stays queued and is retried by the background loop.

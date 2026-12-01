@@ -32,8 +32,13 @@ def run(args: argparse.Namespace) -> int:
     pub = None if args.dry_run else Publisher(cfg.web_url, cfg.api_key, cfg.spool_dir)
     frames = sources.synthetic(args.room, args.frames, args.people) if args.source == "synthetic" else sources.from_directory(args.source, args.room)
     last_refresh = time.monotonic()
+    last_beat = float("-inf")
     for frame in frames:
         now = time.monotonic()
+        if pub and now - last_beat >= cfg.heartbeat_s:
+            if not pub.heartbeat(cfg.model_version):
+                print("warning: heartbeat could not be sent; the web system may show monitoring as paused", flush=True)
+            last_beat = now
         if pub and now - last_refresh > cfg.gallery_refresh_s:
             try:
                 gallery.refresh_from_web(cfg.web_url, cfg.api_key)

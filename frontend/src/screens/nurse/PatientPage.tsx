@@ -4,10 +4,13 @@ import { useAuth } from "../../auth/AuthContext";
 import { AlertBadge, AlertStatusBadge, Card, EmptyState, Segmented, StatusBadge } from "../../components/ui";
 import { useData } from "../../data/store";
 import { aidName, percent, time, when } from "../../lib/format";
+import { TrendChart } from "../../components/TrendChart";
+import { trendFor } from "../../data/reports";
 import { NotFound } from "../Placeholder";
 import { levelName, stateName, textLink } from "./shared";
 
-const TABS = ["Alerts", "Detections"] as const;
+const TABS = ["Alerts", "Detections", "Trend"] as const;
+const RANGES = ["7 days", "14 days", "30 days"] as const;
 const th = "px-4 py-3 text-left text-xs font-semibold text-muted";
 const td = "px-4 py-3 align-top";
 
@@ -16,6 +19,7 @@ export function PatientPage() {
   const { user } = useAuth();
   const data = useData();
   const [tab, setTab] = useState<(typeof TABS)[number]>("Alerts");
+  const [range, setRange] = useState<(typeof RANGES)[number]>("14 days");
   const patient = user && /^\d+$/.test(id ?? "") ? data.patientFor(user, Number(id)) : null;
   if (!user || !patient) return <NotFound />;
 
@@ -104,6 +108,13 @@ export function PatientPage() {
             </ul>
           </>
         ))}
+      {tab === "Trend" && (
+        <Card className="grid grid-cols-[minmax(0,1fr)] gap-4">
+          <Segmented label="Range" options={RANGES} value={range} onChange={setRange} />
+          <TrendChart title="Days with the prescribed aid" days={trendFor(user.role, patient.id, Number(range.split(" ")[0]))} />
+          <p className="text-xs text-muted">Share of observations in which the patient had the prescribed aid. Detections that needed review, or that came before a prescription existed, are not counted. Days are cut at local midnight.</p>
+        </Card>
+      )}
       <p className="sr-only">{time(data.updatedAt)}</p>
     </>
   );

@@ -11,11 +11,12 @@ type Item = { to: string; label: string; icon: IconName };
 // The navigation of each role (Foundations page: "Navigation changes by breakpoint").
 function navFor(role: Role): Item[] {
   if (role === "family") return [{ to: "/home", label: "Home", icon: "home" }, { to: "/account", label: "Account", icon: "account" }];
-  if (role === "nurse") return [{ to: "/dashboard", label: "Dashboard", icon: "dashboard" }, { to: "/account", label: "Account", icon: "account" }];
+  if (role === "nurse") return [{ to: "/dashboard", label: "Dashboard", icon: "dashboard" }, { to: "/reports", label: "Reports", icon: "review" }, { to: "/account", label: "Account", icon: "account" }];
   return [
     { to: "/dashboard", label: "Dashboard", icon: "dashboard" },
     { to: "/admin/patients", label: "Patients", icon: "patients" },
     { to: "/admin/users", label: "Users", icon: "users" },
+    { to: "/reports", label: "Reports", icon: "review" },
     { to: "/admin/settings", label: "Settings", icon: "settings" },
     { to: "/account", label: "Account", icon: "account" },
   ];

@@ -11,7 +11,8 @@ Status 2026-11-27: delivery recipients are now in the backend API (`GET /api/ale
 | Upload of ReID calibration samples (file picker) | Stores a **reference** (text) to a sample, not the file | Decide with the supervisor who turns files into embeddings; then storage and a hand-off to the inference service |
 | Delivery status per recipient on the alert detail | `GET /api/alerts/{id}` returns channel and status only, no recipient | Add the recipient (name and role) for nurses and admins; never show other recipients to family |
 | Consent "Date recorded" field | The server sets the date itself | Remove the field, or let the API accept a date |
-| Stretch screens (audio, activity, trends, weekly report) | Not built | After the core is done |
+| Trend chart (patient page, Trend tab) and weekly report page (`/reports`, admin and nurse) | Built with mock data | Same rules as the backend endpoints `/api/patients/{id}/trend` and `/api/reports/weekly` (docs/api.md). One series, no legend, gaps for days with nothing judged, keyboard-reachable points, table view, CSV download without names. Not connected to the backend yet. |
+| Stretch screens (audio, activity) | Not built | Audio is proposed as FR6 (docs/decisions.md, 2026-12-02), activity needs the activity model |
 
 ## C. Wording differences
 - The design says "Resolved" (family history) and "Closed" (timeline); the backend status is `closed`. Pick one word for the interface.

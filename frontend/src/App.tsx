@@ -1,3 +1,4 @@
+import { Reports } from "./screens/Reports";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, homeFor, useAuth } from "./auth/AuthContext";
 import { AppShell } from "./components/shell/AppShell";
@@ -47,6 +48,7 @@ export default function App() {
             {/* Nurse flow (the admin sees the same dashboard with all patients) */}
             <Route path="dashboard" element={<Only roles={["nurse", "admin"]}><Dashboard /></Only>} />
             <Route path="alerts/:id" element={<Only roles={["nurse", "admin"]}><AlertDetail /></Only>} />
+            <Route path="reports" element={<Only roles={["nurse", "admin"]}><Reports /></Only>} />
             <Route path="patients/:id" element={<Only roles={["nurse", "admin"]}><PatientPage /></Only>} />
             {/* Family flow */}
             <Route path="home" element={<Only roles={["family"]}><FamilyHome /></Only>} />

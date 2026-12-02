@@ -30,11 +30,11 @@ Test names: *unit* = `web/src/lib/*.test.ts`, *integration* = `web/src/lib/escal
 | FR5.4 unacknowledged Warning escalates | Done | integration (100 of 100 escalate, nothing else does, concurrent runs escalate once), live check of the background loop |
 | FR6 audio reminders (stretch) | Not started | |
 | FR7 activity recognition (stretch) | Not started | |
-| FR8 mobility trends (stretch) | Not started | |
+| FR8 mobility trends (stretch) | Partial | The per-day compliance series (`/api/patients/{id}/trend`) is the trend of the aid use. Walking speed, distance and activity need the activity model and are not started. |
 | FR9.1 real-time dashboard | Partial | Dashboard works and refreshes every 15 s. No push channel (Server-Sent Events or Socket.io undecided). |
 | FR9.2 role-based access | Done | access (the 253 access checks cover every role against every endpoint area) |
-| FR9.3 weekly reports (stretch) | Not started | |
-| FR9.4 trend charts (stretch) | Not started | |
+| FR9.3 weekly reports (stretch) | Partial | unit (week arithmetic, judging, CSV), access (roles, bad parameters, no full names). The report is computed on request as JSON or CSV; it is not generated or sent on a schedule yet. |
+| FR9.4 trend charts (stretch) | Partial | The data endpoint is done and tested (unit, access). The chart in the interface is not built yet. |
 | FR10 person segmentation | Not applicable | ML contribution, not in the web system. `ml/pipeline` wires segmentation and masking to classification and ReID (16 unit tests, stand-in models) |
 
 ## Non-functional requirements

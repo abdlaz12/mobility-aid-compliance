@@ -26,6 +26,14 @@ Example body: see `contracts/detection-event.schema.json`.
 | `POST /api/patients/{id}/prescriptions` | admin | Set a new prescribed aid (closes the previous one) |
 | `PUT /api/patients/{id}/contacts` | admin | Assign nurses and family |
 
+## Trends and reports (stretch, FR9.4 and FR9.3)
+| Method and path | Who | Purpose |
+|---|---|---|
+| `GET /api/patients/{id}/trend?days=14` | admin, assigned nurse, own family | One row per local day, oldest first, today last. `days` is 1 to 90 (anything else is **400**). Care team rows: `compliantObservations`, `nonCompliantObservations`, `notJudged`, `complianceRate` (percent, `null` when nothing was judged), `alerts`. Family rows: `date` and `alerts` only |
+| `GET /api/reports/weekly?week=YYYY-MM-DD&format=json\|csv` | admin, nurse (assigned patients); family **403** | One week, Monday to Sunday, local time. `week` is any date inside it (default: the last complete week). Per patient: compliance, alerts, escalated, emergencies, acknowledged, median minutes to acknowledge. Summary adds monitoring outages and their minutes. CSV carries patient code and initials, never the name |
+
+How an observation is judged: a detection of an identified patient with enough confidence (`needsReview` false), judged against the prescription in force at that moment. Detections that need review, detections with no prescription yet and fall indications are counted as `notJudged` and left out of the rate. Days are cut at local midnight in `REPORT_TIMEZONE` (default `America/Toronto`). Nothing is stored for reports; they are computed when read.
+
 ## Alerts
 | Method and path | Who | Purpose |
 |---|---|---|

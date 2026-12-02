@@ -62,7 +62,18 @@ Levels: **Info** (logged only), **Warning** (assigned nurse, needs acknowledgeme
 FR10.1 separate individual people in frames with 2 to 5 occupants (M). FR10.2 pass each cluster individually to classification and ReID (M).
 
 ### Stretch
-FR6 audio reminders, FR7 activity recognition, FR8 mobility trends.
+FR7 activity recognition, FR8 mobility trends.
+
+### FR6: Audio reminders (stretch, proposed 2026-12-02, not approved, not built)
+| ID | Requirement | Priority |
+|---|---|---|
+| FR6.1 | A recording of a person close to the patient (recorded by family or uploaded by an admin) is stored per patient, with the patient's and the recorder's consent | S |
+| FR6.2 | When a Warning is created for an identified patient, the recording of that patient is played on the single speaker at the corridor where the LiDAR is mounted | S |
+| FR6.3 | Playback needs an identity score above a stricter threshold than the alert threshold; `needs_review` detections never play | S |
+| FR6.4 | Repeat interval and maximum plays per episode are settings | S |
+| FR6.5 | Recordings are deleted on discharge and when consent is withdrawn, like ReID samples | S |
+
+Design: `patient_id` from ReID selects the recording; the pipeline sends nothing extra. The speaker is an output device behind a small `play(recording, location)` interface; until hardware exists a mock logs the call. See `docs/decisions.md` (2026-12-02) for the risks.
 
 ## Non-functional requirements
 | ID | Requirement |

@@ -9,7 +9,7 @@ aid_classifier:
   version: "0.3"
   path: aid_classifier/0.3
   sha256: ""
-  classes: [none, cane, crutches, walker, wheelchair]
+  n_classes: 5               # 5 (Walking, Crutches, Cane, Walker, Wheelchair) or 7 (adds Rollator walking and Rollator shuffling); see mobility_pipeline/classes.py
 reid:
   name: reid3d
   version: "0.2"

@@ -72,7 +72,7 @@
       "properties": {
         "label": {
           "type": "string",
-          "description": "Detected mobility aid, for example none, cane, crutches, walker, wheelchair. The exact label set is to be confirmed with the Kirkby classification classes.",
+          "description": "Detected mobility aid: none (walks without an aid), crutches, cane, walker, wheelchair, and rollator once the seven-class model is used. The model's own class ids are translated to these labels by the pipeline (ml/pipeline/mobility_pipeline/classes.py); a label the web system does not list is stored and flagged for review.",
           "minLength": 1,
           "maxLength": 32
         },

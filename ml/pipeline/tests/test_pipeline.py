@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from mobility_pipeline import sources
+from mobility_pipeline import classes, sources
 from mobility_pipeline.gallery import Gallery, ref_path
 from mobility_pipeline.pipeline import Pipeline, build_models, mask_people
 from mobility_pipeline.publisher import REQUIRED, Publisher, build_event
@@ -153,6 +153,33 @@ class EndToEnd(unittest.TestCase):
         seg, _, _ = build_models(Config(models="real"))
         with self.assertRaises(NotImplementedError):
             seg.segment(frame())
+
+
+class ClassTables(unittest.TestCase):
+    """Kirkby's class ids differ between the five- and seven-class models; the web label must follow the NAME."""
+
+    def test_five_class_walking_means_no_aid(self):
+        self.assertEqual([classes.to_label(5, i) for i in range(5)], ["none", "crutches", "cane", "walker", "wheelchair"])
+
+    def test_wheelchair_id_moves_between_models_but_the_label_does_not(self):
+        self.assertEqual(classes.to_label(5, 4), "wheelchair")
+        self.assertEqual(classes.to_label(7, 6), "wheelchair")
+        self.assertEqual(classes.to_label(7, 4), "rollator")  # the same id 4 is a different aid in the other model
+
+    def test_both_rollator_classes_are_one_aid_with_a_gait(self):
+        self.assertEqual({classes.to_label(7, 4), classes.to_label(7, 5)}, {"rollator"})
+        self.assertEqual((classes.gait_of(7, 4), classes.gait_of(7, 5), classes.gait_of(7, 3), classes.gait_of(5, 4)), ("walking", "shuffling", None, None))
+
+    def test_unknown_ids_and_models_are_errors_not_guesses(self):
+        for n, i in [(5, 5), (5, -1), (7, 7)]:
+            with self.assertRaises(ValueError):
+                classes.to_label(n, i)
+        with self.assertRaises(ValueError):
+            classes.to_label(6, 0)
+
+    def test_label_sets(self):
+        self.assertEqual(classes.labels(5), ["none", "crutches", "cane", "walker", "wheelchair"])
+        self.assertEqual(classes.labels(7), ["none", "crutches", "cane", "walker", "rollator", "wheelchair"])
 
 
 if __name__ == "__main__":

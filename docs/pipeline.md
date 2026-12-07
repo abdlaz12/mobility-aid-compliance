@@ -24,7 +24,7 @@ flowchart LR
 | 1 Preprocess | Crops to the room, removes floor and noise | ML | `Frame` input, `preprocess` hook |
 | 2 Segmentation | Gives every point a person label (2 to 5 people per frame) | ML contribution (this project) | `Segmenter` |
 | 3 Masking | Cuts the frame into one small point cloud per person, so each model sees one person only (FR10.2) | Pipeline | `mask_people` |
-| 4a Aid classification | Label (none, cane, crutches, walker, wheelchair) and confidence | Kirkby model (PTv3) | `AidClassifier` |
+| 4a Aid classification | Label (none, crutches, cane, walker, wheelchair; rollator with the seven-class model) and confidence | Kirkby model (PTv3) | `AidClassifier` |
 | 4b ReID | Turns the person's points into an embedding vector | Kirkby model (ReID3D) | `ReIDEmbedder` |
 | Gallery match | Compares the embedding with enrolled patients | Pipeline | `Gallery.match` |
 | 5 Tracking | Keeps a stable `person_track_id`, smooths flicker over a few frames | Pipeline | `Tracker`, `TrackSmoother` |
@@ -92,7 +92,7 @@ The pipeline sends the best match with its real confidence. It does **not** appl
 These decide the last 10 percent of the connection. Each has a safe default in the code until it is answered.
 
 1. **Input format.** What does each model read: a raw `N x 4` array (x, y, z, intensity), a voxel grid, a PCD file? Which sensor configuration and frame rate was it trained on?
-2. **Class names.** The exact aid labels the classifier outputs (the schema and the database use `none, cane, crutches, walker, wheelchair`).
+2. **Class names (answered 2026-12-07).** The five-class model has Walking, Crutches, Cane, Walker, Wheelchair (ids 0 to 4). The seven-class model, which is not available yet, has Walking, Crutches, Cane, Walker, Rollator walking, Rollator shuffling, Wheelchair (ids 0 to 6). The ids differ between the models, so `mobility_pipeline/classes.py` translates by name: Walking becomes `none`, and both rollator classes become `rollator`. Still open: the input format and the embedding size.
 3. **ReID output.** Embedding size, and whether to compare with cosine or Euclidean distance. The code assumes cosine on L2-normalised vectors.
 4. **Does the classifier want a masked cloud or the whole frame?** The design assumes one masked person per call.
 5. **Heartbeat (done).** The pipeline calls `POST /api/model/heartbeat` every 30 s; the web system shows "monitoring paused" and notifies the care team after 3 minutes of silence. Still to check: what the real inference host does when a GPU stalls without the process exiting (the heartbeat should come from the same loop that runs the models, which it does here).

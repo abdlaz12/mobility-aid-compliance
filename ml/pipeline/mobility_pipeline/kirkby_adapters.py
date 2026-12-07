@@ -31,6 +31,8 @@ class Ptv3AidClassifier:
         self.weights = weights
 
     def classify(self, person: PersonCloud) -> tuple[str, float]:
+        # Translate the predicted class id with classes.to_label(n_classes, class_id); never reuse an id between the
+        # five- and seven-class models. Return the confidence of that class.
         raise NotImplementedError(_TODO.format(what="classify()"))
 
 

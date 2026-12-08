@@ -1,4 +1,7 @@
 import { Reports } from "./screens/Reports";
+import { LIVE } from "./api/client";
+import { LiveAuthProvider } from "./auth/LiveAuth";
+import { LiveDataProvider } from "./data/liveStore";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, homeFor, useAuth } from "./auth/AuthContext";
 import { AppShell } from "./components/shell/AppShell";
@@ -18,8 +21,13 @@ import { PatientPage } from "./screens/nurse/PatientPage";
 import { NotFound } from "./screens/Placeholder";
 import { SignIn } from "./screens/SignIn";
 
+// Mock mode uses the built-in fake data. Live mode (VITE_API=live) talks to the backend through /api.
+const Auth = LIVE ? LiveAuthProvider : AuthProvider;
+const Data = LIVE ? LiveDataProvider : DataProvider;
+
 function RequireAuth() {
-  const { user } = useAuth();
+  const { user, ready } = useAuth();
+  if (!ready) return null; // live mode: still asking the server whether a session exists
   return user ? <AppShell /> : <Navigate to="/login" replace />;
 }
 
@@ -38,8 +46,8 @@ function RoleHome() {
 export default function App() {
   return (
     <BrowserRouter>
-      <AuthProvider>
-        <DataProvider>
+      <Auth>
+        <Data>
         <AdminProvider>
         <Routes>
           <Route path="/login" element={<SignIn />} />
@@ -67,8 +75,8 @@ export default function App() {
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
         </AdminProvider>
-        </DataProvider>
-      </AuthProvider>
+        </Data>
+      </Auth>
     </BrowserRouter>
   );
 }

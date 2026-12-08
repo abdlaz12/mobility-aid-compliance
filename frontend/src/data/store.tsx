@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ALERTS, CONTACTS, DELIVERIES, DETECTIONS, PATIENTS, mockNow, visiblePatientIds, type AlertRec } from "./mock";
+import { reportCsv, trendFor as mockTrend, weekReport, type TrendDay, type WeekReport } from "./reports";
 import type { Alert, DeliveryRow, DetectionRow, Monitoring, PatientCard, PatientState, ReviewItem, SessionUser } from "./types";
 
 export type AckResult =
@@ -9,7 +10,11 @@ export type AckResult =
 
 type Deliveries = (DeliveryRow & { alertId: number })[];
 
-type Data = {
+export type Data = {
+  /** True when the data comes from the real backend, false for the built-in fake data. */
+  live: boolean;
+  /** False until the first load has finished, so a screen can wait instead of saying "not found". Always true for the mock. */
+  loaded: boolean;
   updatedAt: string;
   monitoring: Monitoring;
   /** Prototype only: pretend the detection service went quiet, or came back. */
@@ -21,12 +26,24 @@ type Data = {
   deliveriesFor: (alertId: number) => DeliveryRow[];
   reviewFor: (u: SessionUser) => ReviewItem[];
   detectionsFor: (u: SessionUser, patientId: number) => DetectionRow[];
-  acknowledge: (alertId: number, u: SessionUser) => AckResult;
+  acknowledge: (alertId: number, u: SessionUser) => Promise<AckResult>;
+  /** Live mode loads details on demand (who each message went to, one patient's detections). The mock has them already. */
+  ensureAlert: (alertId: number) => void;
+  ensurePatient: (patientId: number) => void;
+  /** Compliance per day for one patient, or null while loading. */
+  trendFor: (u: SessionUser, patientId: number, days: number) => TrendDay[] | null;
+  ensureTrend: (patientId: number, days: number) => void;
+  /** The weekly report (admin, nurse), or null while loading or for family. `weekStart` is a Monday; default: the last complete week. */
+  reportFor: (u: SessionUser, weekStart?: string) => WeekReport | null;
+  ensureReport: (weekStart?: string) => void;
+  /** Download of the report as CSV. */
+  downloadReport: (report: WeekReport) => void;
   /** Prototype only: the next acknowledge of this alert finds that another nurse was faster. */
   armRace: (alertId: number) => void;
 };
 
-const Ctx = createContext<Data | null>(null);
+export const DataCtx = createContext<Data | null>(null);
+const Ctx = DataCtx;
 const SEVERITY: Record<string, number> = { emergency: 3, escalated: 2, warning: 1, info: 0 };
 
 export function DataProvider({ children }: { children: ReactNode }) {
@@ -68,7 +85,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(id);
   }, []);
 
-  const acknowledge = useCallback((alertId: number, u: SessionUser): AckResult => {
+  const acknowledge = useCallback(async (alertId: number, u: SessionUser): Promise<AckResult> => {
     const rec = alertsRef.current.find((a) => a.id === alertId);
     if (!rec || !visiblePatientIds(u.id, u.role).includes(rec.patientId)) return { ok: false, reason: "notfound" };
     const now = mockNow().toISOString();
@@ -111,6 +128,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       };
     };
     return {
+      live: false,
+      loaded: true,
       updatedAt,
       monitoring,
       setMonitoring: (state) => setMonitoringState((m) => (state === "ok" ? { state: "ok", lastSeenAt: mockNow().toISOString() } : { state: "paused", lastSeenAt: m.lastSeenAt })),
@@ -131,6 +150,18 @@ export function DataProvider({ children }: { children: ReactNode }) {
           }),
       detectionsFor: (u, patientId) => (seen(u).includes(patientId) ? DETECTIONS.filter((x) => x.patientId === patientId).sort((a, b) => b.timestamp.localeCompare(a.timestamp)) : []),
       acknowledge,
+      ensureAlert: () => {},
+      ensurePatient: () => {},
+      trendFor: (u, patientId, days) => (seen(u).includes(patientId) ? mockTrend(u.role, patientId, days) : null),
+      ensureTrend: () => {},
+      reportFor: (u, weekStart) => weekReport(u.role, u.id, weekStart),
+      ensureReport: () => {},
+      downloadReport: (report) => {
+        const url = URL.createObjectURL(new Blob([reportCsv(report)], { type: "text/csv" }));
+        const a = document.createElement("a");
+        a.href = url; a.download = `weekly-report-${report.start}.csv`; a.click();
+        URL.revokeObjectURL(url);
+      },
       armRace: (alertId) => void race.current.add(alertId),
     };
   }, [alerts, deliveries, updatedAt, monitoring, acknowledge]);

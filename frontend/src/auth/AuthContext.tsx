@@ -14,19 +14,26 @@ export const ACCOUNTS: SessionUser[] = [
 const MAX_FAILURES = 5; // five wrong passwords lock the account, as in the backend
 
 export type SignInResult = { ok: true; user: SessionUser } | { ok: false; reason: "wrong" | "locked" };
-type Auth = {
+export type Auth = {
   user: SessionUser | null;
-  signIn: (email: string, password: string) => SignInResult;
-  signInAs: (role: Role) => void;
-  signOut: () => void;
+  /** False until we know whether a session exists (live mode asks the server first). */
+  ready: boolean;
+  signIn: (email: string, password: string) => Promise<SignInResult>;
+  /** Prototype shortcut. Only the mock offers it. */
+  signInAs?: (role: Role) => void;
+  signOut: () => void | Promise<void>;
   /** Mock of POST /api/account/password: 5 wrong current passwords lock it, as in the backend (429). */
-  changePassword: (current: string, next: string) => "ok" | "wrong" | "locked" | "weak";
+  changePassword: (current: string, next: string) => Promise<"ok" | "wrong" | "locked" | "weak">;
+  /** The key itself, in the mock. The real backend never gives a key back, so live mode leaves this empty. */
   pushoverKey: string;
-  /** Mock of PUT /api/account/pushover: 30 letters and digits, or empty to clear. */
-  savePushoverKey: (key: string) => boolean;
+  /** Is a key saved? True in both modes. */
+  hasPushoverKey: boolean;
+  /** PUT /api/account/pushover: 30 letters and digits, or empty to clear. */
+  savePushoverKey: (key: string) => Promise<boolean>;
 };
 
-const Ctx = createContext<Auth | null>(null);
+export const AuthCtx = createContext<Auth | null>(null);
+const Ctx = AuthCtx;
 const KEY = "mac.session";
 
 function load(): SessionUser | null {
@@ -52,7 +59,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Auth>(() => ({
     user,
-    signIn(email, password) {
+    ready: true,
+    async signIn(email, password) {
       const key = email.trim().toLowerCase();
       // A locked account refuses even the right password, so a lock never reveals whether a guess was right.
       if ((failures.current.get(key) ?? 0) >= MAX_FAILURES) return { ok: false, reason: "locked" };
@@ -72,7 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try { sessionStorage.removeItem(KEY); } catch { /* ignore */ }
       setUser(null);
     },
-    changePassword(current, next) {
+    async changePassword(current, next) {
       if (!user) return "wrong";
       if ((pwFailures.current.get(user.id) ?? 0) >= MAX_FAILURES) return "locked";
       if (current !== (passwords.current.get(user.id) ?? DEMO_PASSWORD)) {
@@ -85,7 +93,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return "ok";
     },
     pushoverKey: user ? (keys[user.id] ?? "") : "",
-    savePushoverKey(key) {
+    hasPushoverKey: user ? (keys[user.id] ?? "") !== "" : false,
+    async savePushoverKey(key) {
       if (!user || !(key === "" || /^[A-Za-z0-9]{30}$/.test(key))) return false;
       setKeys((k) => ({ ...k, [user.id]: key }));
       return true;

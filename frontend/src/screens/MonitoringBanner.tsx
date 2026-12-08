@@ -25,7 +25,8 @@ export function MonitoringBanner() {
 
 /** Prototype only: lets a reviewer see the paused state. Removed when the frontend joins the backend. */
 export function MonitoringPrototypeTool() {
-  const { monitoring, setMonitoring } = useData();
+  const { monitoring, setMonitoring, live } = useData();
+  if (live) return null; // with the real backend the state comes from the model service, not from a button
   return (
     <details className="mt-6 rounded-xl border border-dashed border-border-strong p-3 text-xs text-muted">
       <summary className="min-h-11 cursor-pointer py-3 font-semibold">Prototype tools</summary>

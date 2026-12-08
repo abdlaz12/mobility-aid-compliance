@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
-import { AlertBadge, Button, Card, DeliveryBadge, Icon, Notice, SectionHeader } from "../../components/ui";
+import { AlertBadge, Button, Card, DeliveryBadge, Icon, Notice, SectionHeader, Skeleton } from "../../components/ui";
 import { useData } from "../../data/store";
 import type { Alert, DeliveryRow } from "../../data/types";
 import { aidName, time } from "../../lib/format";
@@ -59,15 +59,19 @@ export function AlertDetail() {
   const { user } = useAuth();
   const data = useData();
   const [notice, setNotice] = useState<ReactNode>(null);
-  const alert = user && /^\d+$/.test(id ?? "") ? data.alertFor(user, Number(id)) : null;
+  const alertId = /^\d+$/.test(id ?? "") ? Number(id) : null;
+  // Live mode asks the backend for who each message went to; the call is repeated whenever the data refreshes.
+  useEffect(() => { if (alertId !== null) data.ensureAlert(alertId); }, [alertId, data.updatedAt]);
+  const alert = user && alertId !== null ? data.alertFor(user, alertId) : null;
   // An alert of a patient you may not see looks exactly like one that does not exist.
+  if (user && !alert && !data.loaded) return <Skeleton lines={5} />;
   if (!user || !alert) return <NotFound />;
 
   const deliveries = data.deliveriesFor(alert.id);
   const pending = alert.status === "pending";
 
-  function acknowledge() {
-    const r = data.acknowledge(alert!.id, user!);
+  async function acknowledge() {
+    const r = await data.acknowledge(alert!.id, user!);
     if (r.ok) setNotice(<Notice tone="success" title="Acknowledged">You acknowledged this alert at {time(r.at)}.</Notice>);
     else if (r.reason === "already") setNotice(<Notice tone="warning" title="Already acknowledged">{r.by} acknowledged this alert at {time(r.at)}. Nothing was changed.</Notice>);
   }
@@ -120,7 +124,7 @@ export function AlertDetail() {
       </div>
 
       {/* Prototype only: makes the "someone was faster" state reachable. It is removed when the frontend joins the backend. */}
-      {pending && (
+      {pending && !data.live && (
         <details className="mt-6 rounded-xl border border-dashed border-border-strong p-3 text-xs text-muted">
           <summary className="min-h-11 cursor-pointer py-3 font-semibold">Prototype tools</summary>
           <Button variant="secondary" onClick={() => { data.armRace(alert.id); setNotice(<Notice tone="info">Armed: the next Acknowledge will find that another nurse was faster.</Notice>); }}>

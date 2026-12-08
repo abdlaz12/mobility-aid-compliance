@@ -1,11 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
-import { AlertBadge, AlertStatusBadge, Card, EmptyState, Segmented, StatusBadge } from "../../components/ui";
+import { AlertBadge, AlertStatusBadge, Card, EmptyState, Segmented, Skeleton, StatusBadge } from "../../components/ui";
 import { useData } from "../../data/store";
 import { aidName, percent, time, when } from "../../lib/format";
 import { TrendChart } from "../../components/TrendChart";
-import { trendFor } from "../../data/reports";
 import { NotFound } from "../Placeholder";
 import { levelName, stateName, textLink } from "./shared";
 
@@ -20,11 +19,18 @@ export function PatientPage() {
   const data = useData();
   const [tab, setTab] = useState<(typeof TABS)[number]>("Alerts");
   const [range, setRange] = useState<(typeof RANGES)[number]>("14 days");
-  const patient = user && /^\d+$/.test(id ?? "") ? data.patientFor(user, Number(id)) : null;
+  const patientId = /^\d+$/.test(id ?? "") ? Number(id) : null;
+  const days = Number(range.split(" ")[0]);
+  // Live mode loads this patient's detections and trend on demand, and again whenever the data refreshes.
+  useEffect(() => { if (patientId !== null) data.ensurePatient(patientId); }, [patientId, data.updatedAt]);
+  useEffect(() => { if (patientId !== null && tab === "Trend") data.ensureTrend(patientId, days); }, [patientId, days, tab, data.updatedAt]);
+  const patient = user && patientId !== null ? data.patientFor(user, patientId) : null;
+  if (user && !patient && !data.loaded) return <Skeleton lines={5} />;
   if (!user || !patient) return <NotFound />;
 
   const alerts = data.alertsFor(user).filter((a) => a.patient.id === patient.id && a.level !== "info");
   const detections = data.detectionsFor(user, patient.id);
+  const trend = data.trendFor(user, patient.id, days);
 
   return (
     <>
@@ -111,7 +117,7 @@ export function PatientPage() {
       {tab === "Trend" && (
         <Card className="grid grid-cols-[minmax(0,1fr)] gap-4">
           <Segmented label="Range" options={RANGES} value={range} onChange={setRange} />
-          <TrendChart title="Days with the prescribed aid" days={trendFor(user.role, patient.id, Number(range.split(" ")[0]))} />
+          {trend ? <TrendChart title="Days with the prescribed aid" days={trend} /> : <Skeleton lines={4} />}
           <p className="text-xs text-muted">Share of observations in which the patient had the prescribed aid. Detections that needed review, or that came before a prescription existed, are not counted. Days are cut at local midnight.</p>
         </Card>
       )}

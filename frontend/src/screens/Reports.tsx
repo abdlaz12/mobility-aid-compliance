@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
-import { Button, Card, EmptyState, Notice, PageHeader } from "../components/ui";
-import { addDays, mondayOf, reportCsv, todayKey, weekReport } from "../data/reports";
+import { Button, Card, EmptyState, Notice, PageHeader, Skeleton } from "../components/ui";
+import { addDays, mondayOf, todayKey } from "../data/reports";
+import { useData } from "../data/store";
 
 const th = "px-4 py-3 text-left text-xs font-semibold text-muted";
 const td = "px-4 py-3 align-top";
@@ -12,16 +13,13 @@ const label = (k: string) => new Date(k + "T00:00:00Z").toLocaleDateString("en-C
 export function Reports() {
   const { user } = useAuth();
   const lastComplete = mondayOf(addDays(todayKey(), -7));
+  const data = useData();
   const [start, setStart] = useState(lastComplete);
+  useEffect(() => { data.ensureReport(start); }, [start, data.updatedAt]);
   if (!user) return null;
-  const report = weekReport(user.role, user.id, start);
-  if (!report) return null;
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([reportCsv(report)], { type: "text/csv" }));
-    const a = document.createElement("a");
-    a.href = url; a.download = `weekly-report-${report.start}.csv`; a.click();
-    URL.revokeObjectURL(url);
-  };
+  const report = data.reportFor(user, start);
+  if (!report) return <Skeleton lines={5} />;
+  const download = () => data.downloadReport(report);
   const s = report.summary;
   const tiles: [string, string][] = [
     ["Compliance", pct(s.rate)], ["Alerts", String(s.alerts)], ["Escalated", String(s.escalated)], ["Emergencies", String(s.emergencies)],

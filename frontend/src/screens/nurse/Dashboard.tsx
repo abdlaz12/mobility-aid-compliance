@@ -50,8 +50,8 @@ export function Dashboard() {
   const patients = data.patientsFor(user);
   const review = data.reviewFor(user);
 
-  function acknowledge(alert: Alert) {
-    const r: AckResult = data.acknowledge(alert.id, user!);
+  async function acknowledge(alert: Alert) {
+    const r: AckResult = await data.acknowledge(alert.id, user!);
     if (r.ok) setBanner({ tone: "success", title: `${levelName(alert.level)} acknowledged`, text: `${alert.patient.name} was acknowledged at ${time(r.at)}. The dashboard is up to date.` });
     else if (r.reason === "already") setBanner({ tone: "warning", title: "Already acknowledged", text: `${r.by} acknowledged this alert at ${time(r.at)}. Nothing was changed.` });
   }

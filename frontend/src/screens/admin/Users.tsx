@@ -56,7 +56,7 @@ export function AddUser() {
   const admin = useAdmin();
   const nav = useNavigate();
   const [err, setErr] = useState<Record<string, string>>({});
-  function submit(e: FormEvent<HTMLFormElement>) {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const v = (k: string) => String(f.get(k) ?? "").trim();
@@ -67,7 +67,7 @@ export function AddUser() {
     if (String(f.get("password") ?? "").length < 10) next.password = "Use at least 10 characters.";
     setErr(next);
     if (Object.keys(next).length) return;
-    const r = admin.addUser({ name: v("name"), email: v("email"), role: v("role").toLowerCase() as Role, password: String(f.get("password")) });
+    const r = await admin.addUser({ name: v("name"), email: v("email"), role: v("role").toLowerCase() as Role, password: String(f.get("password")) });
     if (!r.ok) return setErr({ email: r.error });
     nav(`/admin/users/${r.id}`);
   }
@@ -98,17 +98,18 @@ export function UserDetail() {
   const [dialog, setDialog] = useState<"deactivate" | "reset" | null>(null);
   const [flash, setFlash] = useState<{ tone: "success" | "warning"; text: string } | null>(null);
   const [temp, setTemp] = useState<string | null>(null);
-  if (!person || !me) return <NotFound />;
+  if (!person || !me) return admin.loaded ? <NotFound /> : null;
   const row = admin.users.find((u) => u.id === person.id)!;
 
-  function save(e: FormEvent<HTMLFormElement>) {
+  async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const name = String(new FormData(e.currentTarget).get("name") ?? "").trim();
     if (!name) return setFlash({ tone: "warning", text: "The name cannot be empty." });
-    admin.renameUser(person!.id, name); setFlash({ tone: "success", text: "Name saved." });
+    const r = await admin.renameUser(person!.id, name);
+    setFlash(r.ok ? { tone: "success", text: "Name saved." } : { tone: "warning", text: r.error });
   }
-  const toggle = (active: boolean) => {
-    const r = admin.setActive(person.id, active, me.id);
+  const toggle = async (active: boolean) => {
+    const r = await admin.setActive(person.id, active, me.id);
     setFlash(r.ok ? { tone: "success", text: active ? "User reactivated." : "User deactivated." } : { tone: "warning", text: r.error });
     setDialog(null);
   };
@@ -145,7 +146,7 @@ export function UserDetail() {
         </Card>
       </div>
       <ConfirmDialog open={dialog === "reset"} title="Reset password?" confirmLabel="Reset password" danger={false} onCancel={() => setDialog(null)}
-        description={`${person.name}'s current password stops working. You will see a temporary password once.`} onConfirm={() => { setTemp(admin.resetPassword(person.id)); setDialog(null); setFlash(null); }} />
+        description={`${person.name}'s current password stops working. You will see a temporary password once.`} onConfirm={async () => { const r = await admin.resetPassword(person.id); setDialog(null); if (r.ok) { setTemp(r.password ?? null); setFlash(null); } else setFlash({ tone: "warning", text: r.error }); }} />
       <ConfirmDialog open={dialog === "deactivate"} title={`Deactivate ${person.name}?`} confirmLabel="Deactivate" onCancel={() => setDialog(null)}
         description="They can no longer sign in, open sessions end at once, and they receive no notifications. History is kept." onConfirm={() => toggle(false)} />
     </>

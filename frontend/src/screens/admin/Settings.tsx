@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertBadge, Button, Card, Icon, Input, Notice, PageHeader, SectionHeader } from "../../components/ui";
 import { DEFAULT_SETTINGS, useAdmin } from "../../data/admin";
 import type { Settings } from "../../data/types";
@@ -10,6 +10,16 @@ export function AdminSettings() {
   const { settings, saveSettings } = useAdmin();
   const [draft, setDraft] = useState<Draft>(() => toDraft(settings));
   const [saved, setSaved] = useState(false);
+  const [failed, setFailed] = useState("");
+  // The live settings arrive after the first render; show them as soon as they do.
+  // An admin who already started typing keeps what they typed.
+  const shown = useRef(toDraft(settings));
+  useEffect(() => {
+    const next = toDraft(settings);
+    const before = JSON.stringify(shown.current); // read now: the updater below runs later
+    setDraft((d) => (JSON.stringify(d) === before ? next : d));
+    shown.current = next;
+  }, [settings]);
   const defaults = toDraft(DEFAULT_SETTINGS);
   const stored = toDraft(settings);
   const dirty = (Object.keys(draft) as (keyof Draft)[]).some((k) => draft[k] !== stored[k]);
@@ -39,6 +49,7 @@ export function AdminSettings() {
       <PageHeader eyebrow="Administration" title="Settings" description="Changes apply immediately without redeploying the website." />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
         {saved && <Notice tone="success">Settings saved.</Notice>}
+        {failed && <Notice tone="warning">{failed}</Notice>}
         <Card>
           <SectionHeader title="Detection thresholds" description="Detections below either threshold go to manual review and create no alert." />
           <div className="grid gap-5 md:grid-cols-2">
@@ -84,7 +95,7 @@ export function AdminSettings() {
         </Card>
         <Card className="flex flex-wrap items-center justify-end gap-3">
           <Button variant="secondary" disabled={JSON.stringify(draft) === JSON.stringify(defaults)} onClick={() => { setDraft(defaults); setSaved(false); }}>Reset all to defaults</Button>
-          <Button disabled={!dirty || !valid} onClick={() => { saveSettings({ ...settings, identityConfidenceThreshold: num(draft.identity), aidConfidenceThreshold: num(draft.aid), cooldownMinutes: num(draft.cooldown), ackTimeoutMinutes: num(draft.ack), reminderMinutes: num(draft.reminder), heartbeatTimeoutMinutes: num(draft.heartbeat) }); setSaved(true); }}>Save settings</Button>
+          <Button disabled={!dirty || !valid} onClick={async () => { const r = await saveSettings({ ...settings, identityConfidenceThreshold: num(draft.identity), aidConfidenceThreshold: num(draft.aid), cooldownMinutes: num(draft.cooldown), ackTimeoutMinutes: num(draft.ack), reminderMinutes: num(draft.reminder), heartbeatTimeoutMinutes: num(draft.heartbeat) }); setSaved(r.ok); setFailed(r.ok ? "" : r.error); }}>Save settings</Button>
         </Card>
       </div>
     </>

@@ -7,6 +7,7 @@ import { AuthProvider, homeFor, useAuth } from "./auth/AuthContext";
 import { AppShell } from "./components/shell/AppShell";
 import type { Role } from "./data/types";
 import { AdminProvider } from "./data/admin";
+import { LiveAdminProvider } from "./data/liveAdmin";
 import { AddPatient } from "./screens/admin/AddPatient";
 import { PatientDetail } from "./screens/admin/PatientDetail";
 import { AdminPatients } from "./screens/admin/Patients";
@@ -24,6 +25,7 @@ import { SignIn } from "./screens/SignIn";
 // Mock mode uses the built-in fake data. Live mode (VITE_API=live) talks to the backend through /api.
 const Auth = LIVE ? LiveAuthProvider : AuthProvider;
 const Data = LIVE ? LiveDataProvider : DataProvider;
+const AdminData = LIVE ? LiveAdminProvider : AdminProvider;
 
 function RequireAuth() {
   const { user, ready } = useAuth();
@@ -48,7 +50,7 @@ export default function App() {
     <BrowserRouter>
       <Auth>
         <Data>
-        <AdminProvider>
+        <AdminData>
         <Routes>
           <Route path="/login" element={<SignIn />} />
           <Route element={<RequireAuth />}>
@@ -74,7 +76,7 @@ export default function App() {
           </Route>
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
-        </AdminProvider>
+        </AdminData>
         </Data>
       </Auth>
     </BrowserRouter>

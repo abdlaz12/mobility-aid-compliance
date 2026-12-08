@@ -3,6 +3,8 @@
 Written 2026-11-26 while building the standalone frontend from the Figma Make design (see `design/make-snapshot/`). Scope now: the 13 screens of the nurse, family and admin flows. Part A (backend features without a design) is built directly in the frontend following the Foundations page. Parts B and C below are parked until the frontend is merged with the backend.
 
 ## B. In the design, not yet in the backend
+Status 2026-12-08: the frontend can run against the real backend (`VITE_API=live`, branch `integration/frontend-backend`): sign-in, nurse and family screens, trend, weekly report, account and every admin screen. Calibration upload stays off the web page (samples are recorded with the pipeline `enrol` command; the page lists and deletes them). Live browser tests: `scripts/live-e2e.sh`.
+
 Status 2026-11-27: delivery recipients are now in the backend API (`GET /api/alerts/{id}`, branch `feature/backend-completion`), `GET /api/rooms` exists, and the model service can enrol samples with `POST /api/reid/enrol`. The Rooms screen is not built (decisions, 2026-11-14: rooms are created by typing them); the admin forms offer known rooms and accept a new one. Calibration upload from the web page waits on pipeline open question 6 (`docs/pipeline.md`).
 
 | Design | Backend today | Work |

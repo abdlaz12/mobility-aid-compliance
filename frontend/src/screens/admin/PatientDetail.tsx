@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { LIVE } from "../../api/client";
 import { Link, useParams } from "react-router-dom";
 import { Button, Card, ConfirmDialog, EmptyState, Icon, Input, Notice, SectionHeader, Select, StatusBadge, Checkbox } from "../../components/ui";
-import { AIDS, useAdmin } from "../../data/admin";
+import { AIDS, useAdmin, type Result } from "../../data/admin";
 import type { PatientAdmin } from "../../data/types";
 import { aidName } from "../../lib/format";
 import { NotFound } from "../Placeholder";
@@ -19,10 +20,15 @@ export function PatientDetail() {
   const [tab, setTab] = useState<Tab>("Details");
   const [dialog, setDialog] = useState<Dialog>(null);
   const [flash, setFlash] = useState<{ tone: "success" | "warning"; text: string } | null>(null);
-  if (!patient) return <NotFound />;
+  const patientId = patient?.id;
+  const { loadSamples } = admin;
+  useEffect(() => { if (patientId !== undefined) loadSamples(patientId); }, [patientId, loadSamples]);
+  if (!patient) return admin.loaded ? <NotFound /> : null;
   const samples = admin.samples(patient.id);
   const close = () => setDialog(null);
   const done = (text: string) => { setFlash({ tone: "success", text }); close(); };
+  // A change the server refused is shown, not swallowed.
+  const run = async (result: Result | Promise<Result>, text: string) => { const r = await result; if (r.ok) done(text); else { setFlash({ tone: "warning", text: r.error }); close(); } };
 
   return (
     <>
@@ -59,7 +65,7 @@ export function PatientDetail() {
               <div className="flex items-start gap-3 rounded-xl bg-surface-subtle p-4 text-sm"><Icon name="lock" size={18} /><p><strong>Embeddings are biometric data.</strong> They are visible to admins only.</p></div>
 
               <ConsentPanel patient={patient} onWithdraw={() => setDialog("withdraw")} />
-              <UploadPanel patient={patient} onAdded={(n) => done(`${n} calibration sample${n === 1 ? "" : "s"} added.`)} />
+              {LIVE ? <Notice tone="info" title="Samples are recorded on the inference machine">Run <code>python -m mobility_pipeline enrol --patient {patient.code} --aid clip.npy</code> there. They then appear in this list, where you can delete them.</Notice> : <UploadPanel patient={patient} onAdded={(n) => done(`${n} calibration sample${n === 1 ? "" : "s"} added.`)} />}
 
               <h3 className="text-base font-semibold">Calibration samples</h3>
               {samples.length === 0 ? (
@@ -101,19 +107,19 @@ export function PatientDetail() {
 
       <ConfirmDialog open={dialog === "delete-all"} title="Delete all embeddings?" confirmLabel="Delete all embeddings" onCancel={close}
         description={`This permanently deletes every ReID embedding and calibration sample for ${patient.name}. Identification will stop until new samples are enrolled. Patient history and alerts are not deleted.`}
-        onConfirm={() => { admin.deleteAllSamples(patient.id); done("All embeddings were deleted."); }} />
+        onConfirm={() => run(admin.deleteAllSamples(patient.id), "All embeddings were deleted.")} />
       <ConfirmDialog open={typeof dialog === "object" && dialog !== null} title="Delete this sample?" confirmLabel="Delete sample" onCancel={close}
         description="This permanently deletes one calibration sample. Other samples are kept."
-        onConfirm={() => { if (typeof dialog === "object" && dialog) admin.deleteSample(patient.id, dialog.sample); done("Sample deleted."); }} />
+        onConfirm={() => run(typeof dialog === "object" && dialog ? admin.deleteSample(patient.id, dialog.sample) : { ok: true }, "Sample deleted.")} />
       <ConfirmDialog open={dialog === "withdraw"} title="Withdraw consent?" confirmLabel="Withdraw consent" onCancel={close}
         description={`Monitoring and identification of ${patient.name} will stop, and every ReID embedding and calibration sample is permanently deleted. Consent has to be recorded again, and new samples enrolled, before identification can resume.`}
-        onConfirm={() => { admin.withdrawConsent(patient.id); done("Consent withdrawn and embeddings deleted."); }} />
+        onConfirm={() => run(admin.withdrawConsent(patient.id), "Consent withdrawn and embeddings deleted.")} />
       <ConfirmDialog open={dialog === "discharge"} title={`Discharge ${patient.name}?`} confirmLabel="Discharge patient" onCancel={close}
         description="The patient’s history and consent record are kept, monitoring and new alerts stop, and assigned caregivers keep access to past alerts. All ReID embeddings and calibration samples are permanently deleted."
-        onConfirm={() => { admin.discharge(patient.id); done("Patient discharged and embeddings deleted."); }} />
+        onConfirm={() => run(admin.discharge(patient.id), "Patient discharged and embeddings deleted.")} />
       <ConfirmDialog open={dialog === "reactivate"} title={`Reactivate ${patient.name}?`} confirmLabel="Reactivate patient" danger={false} onCancel={close}
         description="Monitoring and alerts will restart immediately using the current room, prescribed aid and caregiver assignments. Identification needs new calibration samples, because discharge deleted the old ones."
-        onConfirm={() => { admin.reactivate(patient.id); done("Patient reactivated."); }} />
+        onConfirm={() => run(admin.reactivate(patient.id), "Patient reactivated.")} />
     </>
   );
 
@@ -122,13 +128,13 @@ export function PatientDetail() {
 function DetailsTab({ patient: p, onSaved }: { patient: PatientAdmin; onSaved: () => void }) {
   const admin = useAdmin();
   const [err, setErr] = useState<Record<string, string>>({});
-  function save(e: FormEvent<HTMLFormElement>) {
+  async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const name = String(f.get("name") ?? "").trim();
     if (!name) return setErr({ name: "Enter the patient's full name." });
-    admin.updatePatient(p.id, { name, initials: String(f.get("initials") ?? ""), age: String(f.get("age") ?? ""), room: String(f.get("room") ?? "") });
-    onSaved();
+    const r = await admin.updatePatient(p.id, { name, initials: String(f.get("initials") ?? ""), age: String(f.get("age") ?? ""), room: String(f.get("room") ?? "") });
+    if (r.ok) onSaved(); else setErr({ name: r.error });
   }
   return (
     <form onSubmit={save} noValidate className="grid gap-4">
@@ -158,7 +164,7 @@ function PrescriptionTab({ patient: p, onChanged }: { patient: PatientAdmin; onC
       <div className="rounded-xl bg-primary-soft p-4"><p className="text-xs text-muted">Current</p><p className="text-xl font-bold">{p.prescribedAid ? aidName(p.prescribedAid) : "None"}</p>{current && <p className="text-xs text-muted">Since {current.validFrom}</p>}</div>
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-48 flex-1"><Select label="Change prescription" options={AID_OPTIONS} value={choice} onChange={(e) => { setChoice(e.target.value); setErr(""); }} error={err} /></div>
-        <Button disabled={!choice} onClick={() => { const r = admin.changePrescription(p.id, choice.toLowerCase()); if (r.ok) onChanged(choice); else setErr(r.error); }}>Change prescription</Button>
+        <Button disabled={!choice} onClick={async () => { const r = await admin.changePrescription(p.id, choice.toLowerCase()); if (r.ok) onChanged(choice); else setErr(r.error); }}>Change prescription</Button>
       </div>
       <h3 className="text-base font-semibold">Prescription history</h3>
       <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
@@ -187,7 +193,7 @@ function CaregiversTab({ patient: p, onSaved }: { patient: PatientAdmin; onSaved
       <SectionHeader title="Caregivers" description="Choose who is assigned to this patient." />
       <div className="grid gap-4 md:grid-cols-2">{group("nurse", "Nurses")}{group("family", "Family members")}</div>
       {err && <Notice tone="warning">{err}</Notice>}
-      <div className="flex justify-end"><Button onClick={() => { const r = admin.setCaregivers(p.id, [...chosen]); if (r.ok) onSaved(); else setErr(r.error); }}>Save caregivers</Button></div>
+      <div className="flex justify-end"><Button onClick={async () => { const r = await admin.setCaregivers(p.id, [...chosen]); if (r.ok) onSaved(); else setErr(r.error); }}>Save caregivers</Button></div>
     </div>
   );
 }
@@ -202,7 +208,7 @@ function ConsentPanel({ patient: p, onWithdraw }: { patient: PatientAdmin; onWit
       </div>
       {p.consent
         ? <Button variant="danger" onClick={onWithdraw}>Withdraw consent</Button>
-        : <Button variant="secondary" onClick={() => admin.recordConsent(p.id, "patient")}>Record consent from patient</Button>}
+        : <Button variant="secondary" onClick={() => void admin.recordConsent(p.id, "patient")}>Record consent from patient</Button>}
     </div>
   );
 }
@@ -224,7 +230,7 @@ function UploadPanel({ patient: p, onAdded }: { patient: PatientAdmin; onAdded: 
         <input type="file" multiple className="sr-only" onChange={(e) => { setFiles(e.target.files?.length ?? 0); setErr(""); }} />
       </label>
       {err && <Notice tone="warning">{err}</Notice>}
-      <div><Button disabled={!p.consent} onClick={() => { const r = admin.addSamples(p.id, aid.toLowerCase(), assisted, files); if (r.ok) onAdded(files); else setErr(r.error); }}>Add samples</Button></div>
+      <div><Button disabled={!p.consent} onClick={async () => { const r = await admin.addSamples(p.id, aid.toLowerCase(), assisted, files); if (r.ok) onAdded(files); else setErr(r.error); }}>Add samples</Button></div>
     </div>
   );
 }

@@ -13,18 +13,32 @@ npm run build
 ```
 Sign in with the shortcuts under the form (Nurse, Family, Admin), or with the demo accounts: `nurse@example.test`, `nurse2@example.test`, `family@example.test`, `family2@example.test`, `admin@example.test`, password `demo-password-1` (all fake). Five wrong passwords lock an account for the session.
 
+## Run against the real backend (live mode)
+Two modes: **mock** (default, fake data, no server) and **live** (`VITE_API=live`): the same screens, with the data and every change coming from `../web/`. The Vite dev server forwards `/api` to the backend (`API_TARGET`), so the sign-in cookie works without any cross-origin setting.
+```
+# terminal 1: the backend with the demo accounts and patients (from ../web)
+npx prisma migrate deploy && npx prisma db seed && npm run dev          # http://localhost:3000
+# terminal 2: this frontend in live mode
+VITE_API=live API_TARGET=http://127.0.0.1:3000 npm run dev              # http://127.0.0.1:5173
+```
+Or start both with demo alerts in one go: `../scripts/demo-lidar.sh --keep` (backend on port 3100, then use `API_TARGET=http://127.0.0.1:3100`).
+Nothing is decided in the browser: who may see what, and every rule, is enforced by the server. Lists refresh every 5 seconds.
+Not in the browser, by design: calibration samples are recorded on the inference machine (`python -m mobility_pipeline enrol`); the admin page lists and deletes them.
+
 ## Tests
 ```
 npx playwright install chromium      # once
 npm run test:e2e
 ```
+Live mode has its own browser tests against the real backend with a throw-away database: `../scripts/live-e2e.sh` (needs nothing running).
 The browser tests check, at 375, 768 and 1280 px: nothing overflows sideways, the navigation is right for each breakpoint and role (bottom bar on a phone, icon sidebar on a tablet, full sidebar on a desktop), access by role, the sign-in lock-out, the theme switch, the skip link, every control in the shell is at least 44 x 44 px, and no WCAG 2.1 AA violation reported by axe, in light and dark. Set `PLAYWRIGHT_CHROMIUM_PATH` to use a Chromium you already have.
 
 ## Layout of the code
 - `src/components/ui/`: the base components of the Foundations page (alert and status badges, button, form controls, card, notice, empty state, skeleton, segmented control, live indicator, confirm dialog, icons). Presentation only, no data.
 - `src/components/shell/`: the responsive shell (top bar; sidebar on desktop, icon sidebar on tablet, bottom bar and a More menu on a phone), different navigation per role.
 - `src/data/types.ts`: the shapes of the data, **the same as the backend API returns** (`../docs/api.md`).
-- `src/auth/`: mock sign-in. Replaced by the real one at integration.
+- `src/auth/`: mock sign-in, and `LiveAuth` (real sign-in through Auth.js).
+- `src/api/client.ts`: `LIVE` switch and the fetch helper. `src/data/liveStore.tsx` and `liveAdmin.tsx` are the live versions of the data providers (the mock ones are `store.tsx` and `admin.tsx`).
 - `src/screens/`: one file per screen. Screens that are not built yet show a placeholder.
 
 ## Status

@@ -12,7 +12,7 @@ export function AddPatient() {
   const nav = useNavigate();
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  function submit(e: FormEvent<HTMLFormElement>) {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const v = (k: string) => String(f.get(k) ?? "").trim();
@@ -27,7 +27,7 @@ export function AddPatient() {
     if (!v("consent")) next.consent = "Record who gave consent.";
     setErrors(next);
     if (Object.keys(next).length) return;
-    const r = admin.addPatient({ code: v("code"), name: v("name"), initials: v("initials"), age: v("age"), room: v("room"), aid: v("aid").toLowerCase(), consentBy: v("consent") as "patient" | "substitute" });
+    const r = await admin.addPatient({ code: v("code"), name: v("name"), initials: v("initials"), age: v("age"), room: v("room"), aid: v("aid").toLowerCase(), consentBy: v("consent") as "patient" | "substitute" });
     if (!r.ok) return setErrors({ code: r.error });
     nav(`/admin/patients/${r.id}`);
   }

@@ -9,7 +9,9 @@ export const DEFAULT_SETTINGS: Settings = {
   routing: { warning: ["nurse"], escalated: ["nurse", "family"], emergency: ["nurse", "family"] },
 };
 
-type Result = { ok: true } | { ok: false; error: string };
+export type Result = { ok: true } | { ok: false; error: string };
+/** The mock answers at once; the live admin answers after the server did. Screens `await` both. */
+export type Maybe<T> = T | Promise<T>;
 export type PatientInput = { code: string; name: string; initials: string; age: string; room: string; aid: string; consentBy: "patient" | "substitute" | "" };
 export type Person = { id: number; name: string; email: string; role: Role; isActive: boolean; hasPushoverKey: boolean };
 
@@ -44,34 +46,38 @@ const PATIENTS: PatientAdmin[] = [
   },
 ];
 
-type Admin = {
+export type Admin = {
   patients: PatientAdmin[];
+  /** False until the live lists arrived, so a screen does not say "not found" too early. */
+  loaded: boolean;
   /** Known rooms and hallways. A new one is created by typing it (docs/decisions.md, 2026-11-14). */
   rooms: string[];
   patient: (id: number) => PatientAdmin | null;
   samples: (patientId: number) => ReidSample[];
+  /** Live only: fetches the samples of one patient (the mock already has them). */
+  loadSamples: (patientId: number) => void;
   users: UserRow[];
   person: (id: number) => Person | null;
   settings: Settings;
-  addPatient: (i: PatientInput) => Result & { id?: number };
-  updatePatient: (id: number, d: { name: string; initials: string; age: string; room: string }) => Result;
-  changePrescription: (id: number, aid: string) => Result;
-  setCaregivers: (id: number, userIds: number[]) => Result;
-  addSamples: (id: number, aid: string, assisted: boolean, count: number) => Result;
-  deleteSample: (id: number, sampleId: number) => void;
-  deleteAllSamples: (id: number) => void;
-  withdrawConsent: (id: number) => void;
-  recordConsent: (id: number, by: "patient" | "substitute") => void;
-  discharge: (id: number) => void;
-  reactivate: (id: number) => void;
-  addUser: (i: { name: string; email: string; role: Role; password: string }) => Result & { id?: number };
-  renameUser: (id: number, name: string) => Result;
-  setActive: (id: number, active: boolean, actingId: number) => Result;
-  resetPassword: (id: number) => string;
-  saveSettings: (s: Settings) => void;
+  addPatient: (i: PatientInput) => Maybe<Result & { id?: number }>;
+  updatePatient: (id: number, d: { name: string; initials: string; age: string; room: string }) => Maybe<Result>;
+  changePrescription: (id: number, aid: string) => Maybe<Result>;
+  setCaregivers: (id: number, userIds: number[]) => Maybe<Result>;
+  addSamples: (id: number, aid: string, assisted: boolean, count: number) => Maybe<Result>;
+  deleteSample: (id: number, sampleId: number) => Maybe<Result>;
+  deleteAllSamples: (id: number) => Maybe<Result>;
+  withdrawConsent: (id: number) => Maybe<Result>;
+  recordConsent: (id: number, by: "patient" | "substitute") => Maybe<Result>;
+  discharge: (id: number) => Maybe<Result>;
+  reactivate: (id: number) => Maybe<Result>;
+  addUser: (i: { name: string; email: string; role: Role; password: string }) => Maybe<Result & { id?: number }>;
+  renameUser: (id: number, name: string) => Maybe<Result>;
+  setActive: (id: number, active: boolean, actingId: number) => Maybe<Result>;
+  resetPassword: (id: number) => Maybe<Result & { password?: string }>;
+  saveSettings: (s: Settings) => Maybe<Result>;
 };
 
-const Ctx = createContext<Admin | null>(null);
+export const AdminCtx = createContext<Admin | null>(null);
 
 export function AdminProvider({ children }: { children: ReactNode }) {
   const [patients, setPatients] = useState(PATIENTS);
@@ -87,9 +93,11 @@ export function AdminProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Admin>(() => ({
     patients,
+    loaded: true,
     rooms: [...new Set([...ROOMS, ...patients.flatMap((p) => (p.room ? [p.room] : []))])].sort(),
     patient: (id) => patients.find((p) => p.id === id) ?? null,
     samples: (id) => samples[id] ?? [],
+    loadSamples: () => {},
     users: people.map((u) => ({ ...u, patientCount: u.role === "admin" ? patients.length : patients.filter((p) => p.contacts.some((c) => c.id === u.id)).length })),
     person: (id) => people.find((u) => u.id === id) ?? null,
     settings,
@@ -125,14 +133,14 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       writeSamples(id, [...Array.from({ length: count }, (_, k) => sample(next + k, aid, assisted, today())), ...(samples[id] ?? [])]);
       return { ok: true };
     },
-    deleteSample: (id, sampleId) => writeSamples(id, (samples[id] ?? []).filter((s) => s.id !== sampleId)),
-    deleteAllSamples: (id) => writeSamples(id, []),
+    deleteSample: (id, sampleId) => { writeSamples(id, (samples[id] ?? []).filter((s) => s.id !== sampleId)); return { ok: true }; },
+    deleteAllSamples: (id) => { writeSamples(id, []); return { ok: true }; },
     // Section 7, and the backend does the same: withdrawing consent always deletes the biometric data.
-    withdrawConsent: (id) => { patch(id, (p) => ({ ...p, consent: null })); writeSamples(id, []); },
-    recordConsent: (id, by) => patch(id, (p) => ({ ...p, consent: { by, at: today() } })),
+    withdrawConsent: (id) => { patch(id, (p) => ({ ...p, consent: null })); writeSamples(id, []); return { ok: true }; },
+    recordConsent: (id, by) => { patch(id, (p) => ({ ...p, consent: { by, at: today() } })); return { ok: true }; },
     // The backend deletes the samples on discharge as well; consent record and history stay.
-    discharge: (id) => { patch(id, (p) => ({ ...p, status: "discharged" })); writeSamples(id, []); },
-    reactivate: (id) => patch(id, (p) => ({ ...p, status: "active" })),
+    discharge: (id) => { patch(id, (p) => ({ ...p, status: "discharged" })); writeSamples(id, []); return { ok: true }; },
+    reactivate: (id) => { patch(id, (p) => ({ ...p, status: "active" })); return { ok: true }; },
     addUser: (i) => {
       const email = i.email.trim().toLowerCase();
       if (people.some((u) => u.email === email)) return { ok: false, error: "An account with this email already exists." };
@@ -146,15 +154,15 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       setPeople((all) => all.map((u) => (u.id === id ? { ...u, isActive: active } : u)));
       return { ok: true };
     },
-    resetPassword: () => `temp-${Math.random().toString(36).slice(2, 8)}-${Math.random().toString(36).slice(2, 6)}`,
-    saveSettings: setSettings,
+    resetPassword: () => ({ ok: true, password: `temp-${Math.random().toString(36).slice(2, 8)}-${Math.random().toString(36).slice(2, 6)}` }),
+    saveSettings: (next) => { setSettings(next); return { ok: true }; },
   }), [patients, samples, people, settings, patch, writeSamples]);
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return <AdminCtx.Provider value={value}>{children}</AdminCtx.Provider>;
 }
 
 export function useAdmin(): Admin {
-  const v = useContext(Ctx);
+  const v = useContext(AdminCtx);
   if (!v) throw new Error("useAdmin must be used inside AdminProvider");
   return v;
 }

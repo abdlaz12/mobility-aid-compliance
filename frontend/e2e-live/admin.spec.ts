@@ -1,0 +1,152 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// Against the real backend with the seeded demo data (npx prisma db seed). Each test signs in itself.
+const PASSWORD = "demo-password-1";
+async function login(page: Page, email: string, password = PASSWORD) {
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).not.toHaveURL(/\/login/); // the sign-in page has an h1 too, so wait until it is left
+  await expect(page.locator("main h1")).toBeVisible();
+}
+const go = async (page: Page, path: string) => { await page.goto(path); await expect(page.locator("main h1")).toBeVisible(); };
+const unique = () => String(Date.now()).slice(-6);
+
+test("a wrong password is refused and the right one signs in", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Email").fill("nurse@example.test");
+  await page.getByLabel("Password").fill("not-the-password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByText("Wrong email or password")).toBeVisible();
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.locator("main h1")).toBeVisible();
+});
+
+test("a nurse cannot open the admin screens", async ({ page }) => {
+  await login(page, "nurse@example.test");
+  await page.goto("/admin/patients");
+  await expect(page.getByRole("heading", { name: "Add patient" })).toHaveCount(0);
+});
+
+test("admin registers a patient and the record survives a reload", async ({ page }) => {
+  const code = `P-${unique()}`;
+  await login(page, "admin@example.test");
+  await go(page, "/admin/patients/new");
+  await page.getByLabel("Patient code").fill("P-0042");
+  await page.getByLabel("Full name").fill("Live Person");
+  await page.getByLabel("Room").fill("R-201");
+  await page.getByLabel("Prescribed aid").selectOption("Cane");
+  await page.getByLabel("Patient", { exact: true }).check();
+  await page.getByRole("button", { name: "Add patient" }).click();
+  await expect(page.getByText(/already|in use/i)).toBeVisible(); // the server's own refusal is shown
+  await page.getByLabel("Patient code").fill(code);
+  await page.getByRole("button", { name: "Add patient" }).click();
+  await expect(page.getByRole("heading", { name: "Live Person" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Live Person" })).toBeVisible();
+  await expect(page.getByText(`${code} · Room R-201 · Cane prescribed`)).toBeVisible();
+});
+
+test("admin changes the prescription, the caregivers and the details", async ({ page }) => {
+  await login(page, "admin@example.test");
+  await go(page, "/admin/patients");
+  await page.getByRole("link", { name: "Live Person" }).first().click();
+  await page.getByRole("button", { name: /^Prescribed aid/ }).click();
+  await page.getByLabel("Change prescription").selectOption("Walker");
+  await page.getByRole("button", { name: "Change prescription" }).click();
+  await expect(page.getByText("Prescription changed to walker.")).toBeVisible();
+  await page.getByRole("button", { name: /^Caregivers/ }).click();
+  await page.getByLabel("Demo Nurse", { exact: true }).check();
+  await page.getByRole("button", { name: "Save caregivers" }).click();
+  await expect(page.getByText("Caregivers saved.")).toBeVisible();
+  await page.getByRole("button", { name: /^Details/ }).click();
+  await page.getByLabel("Room").fill("R-206");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Changes saved.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/Room R-206 · Walker prescribed/)).toBeVisible();
+});
+
+test("ReID: samples come from the inference machine, the admin can delete one or all, and withdrawing consent deletes them", async ({ page, request }) => {
+  await login(page, "admin@example.test");
+  await go(page, "/admin/patients");
+  await page.getByRole("link", { name: "Live Person" }).first().click();
+  const id = Number(page.url().split("/").pop());
+  // The page has no upload in live mode, so the sample is linked the way the pipeline does it: through the API, as the admin.
+  const cookies = await page.context().cookies();
+  const cookie = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+  for (const n of [1, 2, 3]) {
+    const r = await request.post(`/api/patients/${id}/reid`, { headers: { cookie }, data: { embeddingRef: `live-${id}-sample-${n}`, aid: "walker", isAssisted: n === 2 } });
+    expect(r.status()).toBe(201);
+  }
+  await page.reload(); // the list is read when the page opens
+  await page.getByRole("button", { name: /^ReID enrolment/ }).click();
+  await expect(page.getByText("Samples are recorded on the inference machine")).toBeVisible();
+  await expect(page.getByText("3 calibration samples")).toBeVisible();
+  await page.getByRole("button", { name: "Delete sample 03" }).click();
+  await page.getByRole("button", { name: "Delete sample", exact: true }).click();
+  await expect(page.getByText("2 calibration samples")).toBeVisible();
+  await page.getByRole("button", { name: "Withdraw consent" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Withdraw consent" }).click();
+  await expect(page.getByText("Consent withdrawn and embeddings deleted.")).toBeVisible();
+  await expect(page.getByText("0 calibration samples")).toBeVisible();
+});
+
+test("discharge and reactivate", async ({ page }) => {
+  await login(page, "admin@example.test");
+  await go(page, "/admin/patients");
+  await page.getByRole("link", { name: "Live Person" }).first().click();
+  await page.getByRole("button", { name: /^Danger zone/ }).click();
+  await page.getByRole("button", { name: "Discharge patient" }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Discharge patient" }).click();
+  await expect(page.getByText("Patient discharged and embeddings deleted.")).toBeVisible();
+  await page.getByRole("button", { name: "Reactivate", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Reactivate patient" }).click();
+  await expect(page.getByText("Patient reactivated.")).toBeVisible();
+});
+
+test("admin adds a user, who can sign in; a reset password works and replaces the old one", async ({ page, browser }) => {
+  const email = `live${unique()}@example.test`;
+  await login(page, "admin@example.test");
+  await go(page, "/admin/users/new");
+  await page.getByLabel("Name").fill("Live Nurse");
+  await page.getByLabel("Email").fill("nurse@example.test");
+  await page.getByLabel("Role").selectOption("Nurse");
+  await page.getByLabel("Starting password").fill("starting-password-1");
+  await page.getByRole("button", { name: "Add user" }).click();
+  await expect(page.getByText(/already/i)).toBeVisible();
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Add user" }).click();
+  await expect(page.getByRole("heading", { name: "Live Nurse" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Reset password" }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Reset password" }).click();
+  const temp = (await page.locator("code").first().innerText()).trim();
+  expect(temp.length).toBeGreaterThanOrEqual(10);
+
+  const other = await (await browser.newContext()).newPage();
+  await other.goto("/login");
+  await other.getByLabel("Email").fill(email);
+  await other.getByLabel("Password").fill("starting-password-1");
+  await other.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(other.getByText("Wrong email or password")).toBeVisible();
+  await other.getByLabel("Password").fill(temp);
+  await other.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(other.locator("main h1")).toBeVisible();
+});
+
+test("settings: only the changed value is stored, and it is still there after a reload", async ({ page }) => {
+  await login(page, "admin@example.test");
+  await go(page, "/admin/settings");
+  await page.getByRole("textbox", { name: "Repeat-alert cooldown in minutes" }).fill("17");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByText("Settings saved.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Repeat-alert cooldown in minutes" })).toHaveValue("17");
+  await expect(page.getByText(/Default 10 minutes · changed from default/)).toBeVisible();
+  await page.getByRole("button", { name: "Reset Repeat-alert cooldown in minutes to default" }).click();
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByText("Settings saved.")).toBeVisible();
+});

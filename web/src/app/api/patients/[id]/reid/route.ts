@@ -26,8 +26,14 @@ export async function POST(request: Request, ctx: Ctx) {
   }, 201);
 }
 
-/** DELETE /api/patients/{id}/reid: delete all of the patient's samples on request (FR1.4). */
-export async function DELETE(_req: Request, ctx: Ctx) {
+/** DELETE /api/patients/{id}/reid: delete all of the patient's samples on request (FR1.4). With ?sampleId=n: only that one. */
+export async function DELETE(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
-  return handle(async () => removeReidSamples(await requireApiUser(), idOf(id)));
+  return handle(async () => {
+    const user = await requireApiUser();
+    const patientId = idOf(id);
+    const raw = new URL(req.url).searchParams.get("sampleId");
+    if (raw !== null && !/^\d{1,9}$/.test(raw)) throw new HttpError(400, "sampleId must be a whole number");
+    return removeReidSamples(user, patientId, raw === null ? undefined : Number(raw));
+  });
 }

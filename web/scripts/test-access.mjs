@@ -214,6 +214,12 @@ try {
   check("and a normal one", (await call(admin, reidPath, "POST", sampleBody(2))).status, 201);
   const listed = await (await admin(reidPath)).json();
   check("the list has both, with aid state and assisted flag", [listed.sampleCount, listed.samples.map((x) => [x.aid, x.isAssisted])], [2, [["none", true], ["walker", false]]]);
+  const extra = await (await call(admin, reidPath, "POST", sampleBody(3))).json();
+  const extraId = (await (await admin(reidPath)).json()).samples.find((x) => x.embeddingRef.endsWith("sample-3")).id;
+  check("sample: a nurse cannot delete a single sample", await status(nurse2, `${reidPath}?sampleId=${extraId}`, "DELETE"), 403);
+  check("sample: a bad sampleId is refused", [await status(admin, `${reidPath}?sampleId=abc`, "DELETE"), await status(admin, `${reidPath}?sampleId=-1`, "DELETE")], [400, 400]);
+  check("sample: an unknown sampleId is 404 and removes nothing", [await status(admin, `${reidPath}?sampleId=99999999`, "DELETE"), (await (await admin(reidPath)).json()).sampleCount], [404, 3]);
+  check("sample: the admin deletes just one", [await status(admin, `${reidPath}?sampleId=${extraId}`, "DELETE"), (await (await admin(reidPath)).json()).sampleCount], [200, 2]);
   check("the admin patient page counts them without listing references", [(await (await admin(`/api/patients/${pid}`)).json()).reid.sampleCount, JSON.stringify(await (await admin(`/api/patients/${pid}`)).json()).includes("embeddingRef")], [2, false]);
   const nurseView = JSON.stringify(await (await nurse2(`/api/patients/${pid}`)).json());
   check("an assigned nurse sees no consent or ReID data", [nurseView.includes("consent"), nurseView.includes("reid"), nurseView.includes("embeddingRef")], [false, false, false]);

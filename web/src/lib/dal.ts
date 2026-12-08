@@ -185,6 +185,13 @@ export async function listAllPatients(user: SessionUser) {
   });
 }
 
+/** Every patient, discharged ones too, with the full admin detail. For the admin patient list and detail screens. */
+export async function listPatientDetails(user: SessionUser) {
+  assertRole(user, ADMIN);
+  const ids = await prisma.patient.findMany({ orderBy: [{ status: "asc" }, { code: "asc" }], select: { id: true } });
+  return Promise.all(ids.map((p) => getPatientDetail(user, p.id)));
+}
+
 /** Patient with prescription. Admin also gets prescription history and caregivers. */
 export async function getPatientDetail(user: SessionUser, id: number) {
   const p = await prisma.patient.findFirst({

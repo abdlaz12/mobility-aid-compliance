@@ -9,19 +9,32 @@ import type { NewUser, UserUpdate } from "@/lib/user-input";
 // Never select passwordHash or the raw Pushover key.
 const SAFE = { id: true, name: true, email: true, role: true, isActive: true, createdAt: true } as const;
 
+/** The raw Pushover key never leaves the database: a response only says whether one is set. */
+function withKeyFlag<T extends { pushoverUserKey: string | null }>({ pushoverUserKey, ...rest }: T) {
+  return { ...rest, hasPushoverKey: pushoverUserKey !== null && pushoverUserKey !== "" };
+}
+
 export async function listUsers(user: SessionUser) {
   assertRole(user, ["admin"]);
-  return prisma.user.findMany({
+  const rows = await prisma.user.findMany({
     orderBy: [{ role: "asc" }, { name: "asc" }],
-    select: { ...SAFE, _count: { select: { contacts: true } } },
+    select: { ...SAFE, pushoverUserKey: true, _count: { select: { contacts: true } } },
   });
+  return rows.map(withKeyFlag);
+}
+
+/** The signed-in user's own account: who they are, their role, and whether a Pushover key is set (never the key). */
+export async function getOwnProfile(user: SessionUser) {
+  const u = await prisma.user.findUnique({ where: { id: user.id }, select: { id: true, name: true, email: true, role: true, pushoverUserKey: true } });
+  if (!u) throw new HttpError(401, "Not signed in");
+  return withKeyFlag(u);
 }
 
 export async function getUserAdmin(user: SessionUser, id: number) {
   assertRole(user, ["admin"]);
-  const u = await prisma.user.findUnique({ where: { id }, select: { ...SAFE, _count: { select: { contacts: true } } } });
+  const u = await prisma.user.findUnique({ where: { id }, select: { ...SAFE, pushoverUserKey: true, _count: { select: { contacts: true } } } });
   if (!u) throw new HttpError(404, "User not found");
-  return u;
+  return withKeyFlag(u);
 }
 
 export async function createUser(user: SessionUser, input: NewUser) {

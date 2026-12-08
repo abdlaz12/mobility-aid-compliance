@@ -356,6 +356,24 @@ try {
   const names = (await (await admin("/api/patients")).json()).patients.map((p) => p.name).filter(Boolean);
   check("report: no full patient name in json or csv", names.some((n) => csvText.includes(n) || JSON.stringify(thisWeek).includes(n)), false);
 
+  console.log("# who am I, and the admin patient list (for the standalone frontend)");
+  check("account: anonymous", await status(anon, "/api/account"), 401);
+  for (const [who, g, role, email] of [["admin", admin, "admin", "admin@example.test"], ["nurse", nurse, "nurse", "nurse@example.test"], ["family", family, "family", "family@example.test"]]) {
+    const me = (await (await g("/api/account")).json()).user;
+    check(`account: ${who} gets id, name, email and role`, [typeof me.id, typeof me.name, me.email, me.role, typeof me.hasPushoverKey], ["number", "string", email, role, "boolean"]);
+    check(`account: ${who} response holds no key and no hash`, JSON.stringify(me).includes("pushoverUserKey") || JSON.stringify(me).includes("passwordHash"), false);
+  }
+  const userList = await (await admin("/api/users")).json();
+  check("users: each row says whether a Pushover key is set, never the key", [userList.users.every((u) => typeof u.hasPushoverKey === "boolean"), JSON.stringify(userList).includes("pushoverUserKey")], [true, false]);
+  const detailUrl = "/api/patients?detail=1";
+  check("patients?detail=1: anonymous", await status(anon, detailUrl), 401);
+  check("patients?detail=1: nurse is refused", await status(nurse, detailUrl), 403);
+  check("patients?detail=1: family is refused", await status(family, detailUrl), 403);
+  check("patients?detail=1: other values are refused", await status(admin, "/api/patients?detail=2"), 400);
+  const full = (await (await admin(detailUrl)).json()).patients;
+  check("patients?detail=1: admin sees consent, ReID counts, prescriptions and caregivers", [full.length >= 2, full.every((p) => "consent" in p && "reid" in p && Array.isArray(p.prescriptions) && Array.isArray(p.contacts))], [true, true]);
+  check("patients?detail=1: no embedding reference leaks into the list", JSON.stringify(full).includes("embeddingRef"), false);
+
   console.log("# managing users (admin only)");
   const email = `t${stamp}@example.test`, pw1 = "correct horse battery", pw2 = "another long passphrase", pw3 = "third long passphrase!";
   const newUser = { name: "Test Nurse", email, role: "nurse", password: pw1 };

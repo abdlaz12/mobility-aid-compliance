@@ -3,7 +3,7 @@ import { useAuth } from "../auth/AuthContext";
 import { api, ApiError } from "../api/client";
 import { DataCtx, type AckResult, type Data } from "./store";
 import type { TrendDay, WeekReport } from "./reports";
-import type { Alert, DeliveryRow, DetectionRow, Monitoring, PatientCard, ReviewItem, SessionUser } from "./types";
+import type { Alert, VoicePlay, DeliveryRow, DetectionRow, Monitoring, PatientCard, ReviewItem, SessionUser } from "./types";
 
 const POLL_MS = 5000;
 
@@ -80,9 +80,14 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(t);
   }, [user, refresh]);
 
+  const [voicePlays, setVoicePlays] = useState<Record<number, VoicePlay[]>>({});
   const ensureAlert = useCallback((id: number) => {
-    api<{ notifications?: NotificationDto[] }>(`/api/alerts/${id}`)
-      .then((d) => alive.current && setDeliveries((m) => ({ ...m, [id]: (d.notifications ?? []).map(toDelivery) })))
+    api<{ notifications?: NotificationDto[]; voicePlays?: { createdAt: string; location: string; status: "played" | "failed"; error?: string | null }[] }>(`/api/alerts/${id}`)
+      .then((d) => {
+        if (!alive.current) return;
+        setDeliveries((m) => ({ ...m, [id]: (d.notifications ?? []).map(toDelivery) }));
+        setVoicePlays((m) => ({ ...m, [id]: (d.voicePlays ?? []).map((p) => ({ at: p.createdAt, location: p.location, status: p.status, error: p.error ?? null })) }));
+      })
       .catch(() => {});
   }, []);
 
@@ -134,6 +139,7 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
     alertFor: (_u, id) => alerts.find((a) => a.id === id) ?? null,
     deliveriesFor: (id) => deliveries[id] ?? [],
     reviewFor: () => review,
+    voicePlaysFor: (id) => voicePlays[id] ?? [],
     detectionsFor: (_u, id) => detections[id] ?? [],
     acknowledge,
     ensureAlert,
@@ -145,7 +151,7 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
     // The browser downloads the file itself, with the session cookie, so nothing is rebuilt on this side.
     downloadReport: (report) => { window.location.assign(`/api/reports/weekly?format=csv&week=${report.start}`); },
     armRace: () => {},
-  }), [loaded, updatedAt, monitoring, patients, alerts, deliveries, review, detections, trends, reports, acknowledge, ensureAlert, ensurePatient, ensureTrend, ensureReport]);
+  }), [loaded, updatedAt, monitoring, patients, alerts, deliveries, voicePlays, review, detections, trends, reports, acknowledge, ensureAlert, ensurePatient, ensureTrend, ensureReport]);
 
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }

@@ -8,9 +8,9 @@ import { aidName } from "../../lib/format";
 import { NotFound } from "../Placeholder";
 import { textLink } from "../nurse/shared";
 
-const TABS = ["Details", "Prescribed aid", "Caregivers", "ReID enrolment", "Danger zone"] as const;
+const TABS = ["Details", "Prescribed aid", "Caregivers", "ReID enrolment", "Voice reminder", "Danger zone"] as const;
 type Tab = (typeof TABS)[number];
-type Dialog = "delete-all" | "withdraw" | "discharge" | "reactivate" | { sample: number } | null;
+type Dialog = "delete-all" | "withdraw" | "discharge" | "reactivate" | { sample: number } | { voice: number } | null;
 const AID_OPTIONS = AIDS.map(aidName);
 
 export function PatientDetail() {
@@ -21,8 +21,8 @@ export function PatientDetail() {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [flash, setFlash] = useState<{ tone: "success" | "warning"; text: string } | null>(null);
   const patientId = patient?.id;
-  const { loadSamples } = admin;
-  useEffect(() => { if (patientId !== undefined) loadSamples(patientId); }, [patientId, loadSamples]);
+  const { loadSamples, loadVoice } = admin;
+  useEffect(() => { if (patientId !== undefined) { loadSamples(patientId); loadVoice(patientId); } }, [patientId, loadSamples, loadVoice]);
   if (!patient) return admin.loaded ? <NotFound /> : null;
   const samples = admin.samples(patient.id);
   const close = () => setDialog(null);
@@ -89,11 +89,12 @@ export function PatientDetail() {
               </div>
             </div>
           )}
+          {tab === "Voice reminder" && <VoiceTab patient={patient} onAdded={() => done("Recording added.")} onDelete={(rid) => setDialog({ voice: rid })} />}
           {tab === "Danger zone" && (
             <div className="grid gap-4">
               <SectionHeader title="Danger zone" description="These changes affect monitoring and alert delivery." />
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4">
-                <div className="max-w-prose"><h3 className="font-bold">Discharge patient</h3><p className="text-sm text-muted">Keeps the patient’s history, stops monitoring alerts, and deletes all ReID embeddings.</p></div>
+                <div className="max-w-prose"><h3 className="font-bold">Discharge patient</h3><p className="text-sm text-muted">Keeps the patient’s history, stops monitoring alerts, and deletes all ReID embeddings and voice recordings.</p></div>
                 <Button variant="danger" disabled={patient.status === "discharged"} onClick={() => setDialog("discharge")}>Discharge patient</Button>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4">
@@ -108,14 +109,17 @@ export function PatientDetail() {
       <ConfirmDialog open={dialog === "delete-all"} title="Delete all embeddings?" confirmLabel="Delete all embeddings" onCancel={close}
         description={`This permanently deletes every ReID embedding and calibration sample for ${patient.name}. Identification will stop until new samples are enrolled. Patient history and alerts are not deleted.`}
         onConfirm={() => run(admin.deleteAllSamples(patient.id), "All embeddings were deleted.")} />
-      <ConfirmDialog open={typeof dialog === "object" && dialog !== null} title="Delete this sample?" confirmLabel="Delete sample" onCancel={close}
+      <ConfirmDialog open={typeof dialog === "object" && dialog !== null && "voice" in dialog} title="Delete this recording?" confirmLabel="Delete recording" onCancel={close}
+        description="This permanently deletes the recording. The log of when it was played is kept."
+        onConfirm={() => run(typeof dialog === "object" && dialog && "voice" in dialog ? admin.deleteVoice(patient.id, dialog.voice) : { ok: true }, "Recording deleted.")} />
+      <ConfirmDialog open={typeof dialog === "object" && dialog !== null && "sample" in dialog} title="Delete this sample?" confirmLabel="Delete sample" onCancel={close}
         description="This permanently deletes one calibration sample. Other samples are kept."
-        onConfirm={() => run(typeof dialog === "object" && dialog ? admin.deleteSample(patient.id, dialog.sample) : { ok: true }, "Sample deleted.")} />
+        onConfirm={() => run(typeof dialog === "object" && dialog ? "sample" in dialog ? admin.deleteSample(patient.id, dialog.sample) : { ok: true } : { ok: true }, "Sample deleted.")} />
       <ConfirmDialog open={dialog === "withdraw"} title="Withdraw consent?" confirmLabel="Withdraw consent" onCancel={close}
         description={`Monitoring and identification of ${patient.name} will stop, and every ReID embedding and calibration sample is permanently deleted. Consent has to be recorded again, and new samples enrolled, before identification can resume.`}
         onConfirm={() => run(admin.withdrawConsent(patient.id), "Consent withdrawn and embeddings deleted.")} />
       <ConfirmDialog open={dialog === "discharge"} title={`Discharge ${patient.name}?`} confirmLabel="Discharge patient" onCancel={close}
-        description="The patient’s history and consent record are kept, monitoring and new alerts stop, and assigned caregivers keep access to past alerts. All ReID embeddings and calibration samples are permanently deleted."
+        description="The patient’s history and consent record are kept, monitoring and new alerts stop, and assigned caregivers keep access to past alerts. All ReID embeddings, calibration samples and voice recordings are permanently deleted."
         onConfirm={() => run(admin.discharge(patient.id), "Patient discharged and embeddings deleted.")} />
       <ConfirmDialog open={dialog === "reactivate"} title={`Reactivate ${patient.name}?`} confirmLabel="Reactivate patient" danger={false} onCancel={close}
         description="Monitoring and alerts will restart immediately using the current room, prescribed aid and caregiver assignments. Identification needs new calibration samples, because discharge deleted the old ones."
@@ -231,6 +235,57 @@ function UploadPanel({ patient: p, onAdded }: { patient: PatientAdmin; onAdded: 
       </label>
       {err && <Notice tone="warning">{err}</Notice>}
       <div><Button disabled={!p.consent} onClick={async () => { const r = await admin.addSamples(p.id, aid.toLowerCase(), assisted, files); if (r.ok) onAdded(files); else setErr(r.error); }}>Add samples</Button></div>
+    </div>
+  );
+}
+
+function VoiceTab({ patient: p, onAdded, onDelete }: { patient: PatientAdmin; onAdded: () => void; onDelete: (id: number) => void }) {
+  const admin = useAdmin();
+  const list = admin.voice(p.id);
+  const [label, setLabel] = useState("");
+  const [agreed, setAgreed] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const canAdd = p.consent !== null && p.status === "active";
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const r = await admin.addVoice(p.id, { label, recorderAgreed: agreed, file });
+    setBusy(false);
+    if (r.ok) { setLabel(""); setAgreed(false); setFile(null); setErr(""); onAdded(); } else setErr(r.error);
+  };
+  return (
+    <div className="grid gap-4">
+      <SectionHeader title="Voice reminder" description={`${list.length} of 3 recordings`} />
+      <div className="flex items-start gap-3 rounded-xl bg-surface-subtle p-4 text-sm"><Icon name="lock" size={18} /><p><strong>Voice recordings are personal data.</strong> Only admins can hear or manage them. They play on the corridor speaker only while a warning for this patient is open and the patient is identified with high confidence. They are deleted on discharge or when consent is withdrawn. This is a stretch feature and no speaker is connected yet.</p></div>
+      {!canAdd && <Notice tone="info">{p.status !== "active" ? "A discharged patient cannot have recordings." : "Record the patient’s consent first (ReID enrolment tab). Recordings need it."}</Notice>}
+      {list.length === 0 ? <EmptyState title="No recordings">Add a short recording of someone the patient knows.</EmptyState> : (
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+          {list.map((r) => {
+            const url = admin.voiceAudioUrl(p.id, r.id);
+            return (
+              <li key={r.id} className="grid gap-2 p-3 md:grid-cols-[1fr_auto_auto] md:items-center">
+                <div><strong>{r.label}</strong><p className="text-xs text-muted">{r.mime} · {Math.max(1, Math.round(r.sizeBytes / 1024))} KB · added {r.createdAt} · played {r.plays} time{r.plays === 1 ? "" : "s"}</p></div>
+                {url ? <audio controls preload="none" src={url} aria-label={`Preview recording from ${r.label}`} className="h-10 w-full md:w-64" /> : <span className="text-xs text-muted">No preview in the demo</span>}
+                <Button variant="secondary" aria-label={`Delete recording from ${r.label}`} onClick={() => onDelete(r.id)}>Delete</Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <form onSubmit={submit} className="grid gap-3 rounded-xl border border-border p-4">
+        <div><h3 className="font-bold">Add a recording</h3><p className="text-sm text-muted">WAV, MP3, OGG or M4A, up to 2 MB.</p></div>
+        <Input label="Who is speaking" hint="For example Daughter or Husband" value={label} maxLength={60} onChange={(e) => { setLabel(e.target.value); setErr(""); }} />
+        <Checkbox label="The person who made this recording agreed that it can be played to this patient" checked={agreed} onChange={(e) => { setAgreed(e.target.checked); setErr(""); }} />
+        <label className="grid min-h-11 cursor-pointer gap-1 rounded-xl border border-dashed border-border-strong p-4 text-sm">
+          <strong>Choose audio file</strong>
+          <span className="text-muted">{file ? file.name : "No file chosen"}</span>
+          <input type="file" accept="audio/*" className="sr-only" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(""); }} />
+        </label>
+        {err && <Notice tone="warning">{err}</Notice>}
+        <div><Button type="submit" disabled={!canAdd || busy}>Add recording</Button></div>
+      </form>
     </div>
   );
 }

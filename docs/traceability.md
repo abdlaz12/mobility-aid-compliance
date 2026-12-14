@@ -28,7 +28,7 @@ Test names: *unit* = `web/src/lib/*.test.ts`, *integration* = `web/src/lib/escal
 | FR5.2 push to nurse and family on Escalated or Emergency | Partial | As FR5.1, plus reminders (every 10 minutes, at most 3) while nobody acknowledges: integration |
 | FR5.3 explicit acknowledgement | Partial | Nurse and admin acknowledge. Open question: should family members acknowledge too? (access) |
 | FR5.4 unacknowledged Warning escalates | Done | integration (100 of 100 escalate, nothing else does, concurrent runs escalate once), live check of the background loop |
-| FR6 audio reminders (stretch) | Not started | |
+| FR6 audio reminders (stretch) | Built, mock speaker only | unit (policy, audio checks), integration (11: plays, threshold, review never plays, repeat and maximum, emergency never plays, timeout, deletion on discharge and consent withdrawal), access (roles), browser (mock and live). No speaker hardware; not approved by the supervisor. |
 | FR7 activity recognition (stretch) | Not started | |
 | FR8 mobility trends (stretch) | Partial | The per-day compliance series (`/api/patients/{id}/trend`) is the trend of the aid use. Walking speed, distance and activity need the activity model and are not started. |
 | FR9.1 real-time dashboard | Partial | Dashboard works and refreshes every 15 s. No push channel (Server-Sent Events or Socket.io undecided). |

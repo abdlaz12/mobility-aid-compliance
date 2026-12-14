@@ -35,8 +35,14 @@ export type DetectionRow = {
 };
 export type Settings = {
   identityConfidenceThreshold: number; aidConfidenceThreshold: number; cooldownMinutes: number; ackTimeoutMinutes: number; reminderMinutes: number; heartbeatTimeoutMinutes: number;
+  /** FR6 (stretch): the recorded voice of a loved one on the corridor speaker. */
+  voiceEnabled: boolean; voiceIdentityThreshold: number; voiceRepeatMinutes: number; voiceMaxPlays: number;
   routing: { warning: ("nurse" | "family")[]; escalated: ("nurse" | "family")[]; emergency: ("nurse" | "family")[] };
 };
+/** A recording of a person close to the patient. The audio itself is never part of a list. */
+export type VoiceRecording = { id: number; label: string; mime: string; sizeBytes: number; createdAt: string; plays: number };
+/** That a reminder was played (or failed) for an alert. Never says which recording or whose voice. */
+export type VoicePlay = { at: string; location: string; status: "played" | "failed"; error?: string | null };
 export type UserRow = { id: number; name: string; email: string; role: Role; isActive: boolean; patientCount: number; hasPushoverKey: boolean };
 export type ReidSample = { id: number; aid: string; isAssisted: boolean; embeddingRef: string; createdAt: string };
 export type PatientAdmin = {

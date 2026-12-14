@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { api, ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { AdminCtx, DEFAULT_SETTINGS, type Admin, type Person, type Result } from "./admin";
-import type { PatientAdmin, ReidSample, Settings, UserRow } from "./types";
+import type { PatientAdmin, ReidSample, Settings, UserRow, VoiceRecording } from "./types";
 
 const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : "");
 
@@ -43,6 +43,7 @@ export function LiveAdminProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [loaded, setLoaded] = useState(false);
   const [samples, setSamples] = useState<Record<number, ReidSample[]>>({});
+  const [voice, setVoice] = useState<Record<number, VoiceRecording[]>>({});
 
   const reload = useCallback(async () => {
     const [p, u, r, s] = await Promise.all([
@@ -66,12 +67,18 @@ export function LiveAdminProvider({ children }: { children: ReactNode }) {
       .catch(() => {});
   }, []);
 
+  const loadVoice = useCallback((id: number) => {
+    api<{ recordings: (Omit<VoiceRecording, "createdAt"> & { createdAt: string })[] }>(`/api/patients/${id}/voice`)
+      .then((d) => setVoice((v) => ({ ...v, [id]: d.recordings.map((r) => ({ ...r, createdAt: day(r.createdAt) })) })))
+      .catch(() => {});
+  }, []);
+
   /** Run a change, then reload the lists (and one patient's samples when it touched them). */
   const change = useCallback(async (go: () => Promise<unknown>, patientId?: number): Promise<Result> => {
     const r = await attempt(go);
-    if (r.ok) { await reload().catch(() => {}); if (patientId !== undefined) loadSamples(patientId); }
+    if (r.ok) { await reload().catch(() => {}); if (patientId !== undefined) { loadSamples(patientId); loadVoice(patientId); } }
     return r;
-  }, [reload, loadSamples]);
+  }, [reload, loadSamples, loadVoice]);
 
   const value = useMemo<Admin>(() => {
     const rows: UserRow[] = users.map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, isActive: u.isActive, hasPushoverKey: u.hasPushoverKey, patientCount: u.role === "admin" ? patients.length : (u.patientCount ?? u._count?.contacts ?? 0) }));
@@ -84,6 +91,19 @@ export function LiveAdminProvider({ children }: { children: ReactNode }) {
       patient: (id) => patients.find((p) => p.id === id) ?? null,
       samples: (id) => samples[id] ?? [],
       loadSamples,
+      voice: (id) => voice[id] ?? [],
+      loadVoice,
+      voiceAudioUrl: (id, recId) => `/api/patients/${id}/voice/${recId}/audio`,
+      addVoice: async (id, i) => {
+        if (!i.file) return { ok: false, error: "Choose an audio file." };
+        if (!i.recorderAgreed) return { ok: false, error: "The person who made the recording must have agreed to its use." };
+        if (i.file.size > 2 * 1024 * 1024) return { ok: false, error: "The file is larger than 2 MB." };
+        const buf = new Uint8Array(await i.file.arrayBuffer());
+        let bin = "";
+        for (let k = 0; k < buf.length; k += 0x8000) bin += String.fromCharCode(...buf.subarray(k, k + 0x8000));
+        return change(() => api(`/api/patients/${id}/voice`, { method: "POST", body: { label: i.label.trim(), mime: i.file!.type, data: btoa(bin), recorderConsent: true } }), id);
+      },
+      deleteVoice: (id, recId) => change(() => api(`/api/patients/${id}/voice?recordingId=${recId}`, { method: "DELETE" }), id),
       users: rows,
       person: (id) => people.find((u) => u.id === id) ?? null,
       settings,
@@ -123,13 +143,13 @@ export function LiveAdminProvider({ children }: { children: ReactNode }) {
       },
       // Only what changed is sent, so a value an admin never touched keeps following the environment and the defaults.
       saveSettings: async (next) => {
-        const changed: Record<string, number> = {};
-        for (const k of ["identityConfidenceThreshold", "aidConfidenceThreshold", "cooldownMinutes", "ackTimeoutMinutes", "reminderMinutes", "heartbeatTimeoutMinutes"] as const) if (next[k] !== settings[k]) changed[k] = next[k];
+        const changed: Record<string, number | boolean> = {};
+        for (const k of ["identityConfidenceThreshold", "aidConfidenceThreshold", "cooldownMinutes", "ackTimeoutMinutes", "reminderMinutes", "heartbeatTimeoutMinutes", "voiceEnabled", "voiceIdentityThreshold", "voiceRepeatMinutes", "voiceMaxPlays"] as const) if (next[k] !== settings[k]) changed[k] = next[k];
         if (!Object.keys(changed).length) return { ok: true };
         return change(() => api("/api/settings", { method: "PUT", body: changed }));
       },
     };
-  }, [patients, users, roomNames, settings, samples, loaded, loadSamples, change]);
+  }, [patients, users, roomNames, settings, samples, voice, loaded, loadSamples, loadVoice, change]);
 
   return <AdminCtx.Provider value={value}>{children}</AdminCtx.Provider>;
 }

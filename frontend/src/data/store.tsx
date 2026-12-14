@@ -1,13 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ALERTS, CONTACTS, DELIVERIES, DETECTIONS, PATIENTS, mockNow, visiblePatientIds, type AlertRec } from "./mock";
 import { reportCsv, trendFor as mockTrend, weekReport, type TrendDay, type WeekReport } from "./reports";
-import type { Alert, DeliveryRow, DetectionRow, Monitoring, PatientCard, PatientState, ReviewItem, SessionUser } from "./types";
+import type { Alert, VoicePlay, DeliveryRow, DetectionRow, Monitoring, PatientCard, PatientState, ReviewItem, SessionUser } from "./types";
 
 export type AckResult =
   | { ok: true; at: string }
   | { ok: false; reason: "already"; by: string; at: string }
   | { ok: false; reason: "notfound" };
 
+// One mock alert shows a played reminder, so the prototype can be reviewed. SIMULATED, like all mock data.
+const MOCK_VOICE_PLAYS: VoicePlay[] = [{ at: "2026-11-17T14:21:00Z", location: "R-204", status: "played" }];
 type Deliveries = (DeliveryRow & { alertId: number })[];
 
 export type Data = {
@@ -24,6 +26,8 @@ export type Data = {
   alertsFor: (u: SessionUser) => Alert[];
   alertFor: (u: SessionUser, id: number) => Alert | null;
   deliveriesFor: (alertId: number) => DeliveryRow[];
+  /** Voice reminders played for an alert (FR6). Empty when none, or when the feature is off. */
+  voicePlaysFor: (alertId: number) => VoicePlay[];
   reviewFor: (u: SessionUser) => ReviewItem[];
   detectionsFor: (u: SessionUser, patientId: number) => DetectionRow[];
   acknowledge: (alertId: number, u: SessionUser) => Promise<AckResult>;
@@ -141,6 +145,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         return a && seen(u).includes(a.patientId) ? toAlert(a) : null;
       },
       deliveriesFor: (alertId) => deliveries.filter((x) => x.alertId === alertId).map(({ alertId: _drop, ...row }) => row),
+      voicePlaysFor: (alertId) => (alertId === 1 ? MOCK_VOICE_PLAYS : []),
       reviewFor: (u) =>
         DETECTIONS.filter((x) => x.needsReview && x.patientId !== null && seen(u).includes(x.patientId))
           .sort((a, b) => b.timestamp.localeCompare(a.timestamp))

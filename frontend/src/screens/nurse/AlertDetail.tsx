@@ -68,6 +68,7 @@ export function AlertDetail() {
   if (!user || !alert) return <NotFound />;
 
   const deliveries = data.deliveriesFor(alert.id);
+  const voicePlays = data.voicePlaysFor(alert.id);
   const pending = alert.status === "pending";
 
   async function acknowledge() {
@@ -121,6 +122,19 @@ export function AlertDetail() {
             </ul>
           )}
         </Card>
+        {voicePlays.length > 0 && (
+          <Card className="lg:col-span-2">
+            <SectionHeader title="Voice reminder" description="A recorded voice from someone close to the patient was played on the corridor speaker." />
+            <ul className="divide-y divide-border">
+              {voicePlays.map((p, i) => (
+                <li key={i} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm first:pt-0 last:pb-0">
+                  <span>{time(p.at)} · {p.location}</span>
+                  <span className={p.status === "played" ? "font-semibold text-ok" : "font-semibold text-emergency"}>{p.status === "played" ? "Played" : `Failed${p.error ? `: ${p.error}` : ""}`}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
       </div>
 
       {/* Prototype only: makes the "someone was faster" state reachable. It is removed when the frontend joins the backend. */}

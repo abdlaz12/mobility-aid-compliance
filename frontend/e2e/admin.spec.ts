@@ -191,3 +191,51 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     }
   });
 }
+
+test.describe("voice reminder (stretch)", () => {
+  test("add needs consent of the recorder, then lists and deletes a recording; settings validate", async ({ page }) => {
+    await login(page);
+    await nav(page, "Patients");
+    await page.getByRole("link", { name: "Demo Patient A" }).click();
+    await page.getByRole("button", { name: "Voice reminder" }).click();
+    await expect(page.getByRole("heading", { name: "Voice reminder", level: 2 })).toBeVisible();
+    await expect(page.getByText("1 of 3 recordings")).toBeVisible();
+    await page.getByRole("button", { name: "Add recording" }).click();
+    await expect(page.getByText("Enter who is speaking")).toBeVisible();
+    await page.getByLabel("Who is speaking").fill("Son");
+    await page.getByRole("button", { name: "Add recording" }).click();
+    await expect(page.getByText("must have agreed")).toBeVisible();
+    await page.getByLabel(/person who made this recording agreed/).check();
+    await page.locator('input[type="file"]').setInputFiles({ name: "son.wav", mimeType: "audio/wav", buffer: Buffer.from("RIFF0000WAVEfmt ") });
+    await page.getByRole("button", { name: "Add recording" }).click();
+    await expect(page.getByText("Recording added.")).toBeVisible();
+    await expect(page.getByText("2 of 3 recordings")).toBeVisible();
+    await page.getByRole("button", { name: "Delete recording from Son" }).click();
+    await page.getByRole("button", { name: "Delete recording", exact: true }).last().click();
+    await expect(page.getByText("1 of 3 recordings")).toBeVisible();
+  });
+
+  test("settings card validates the voice threshold against the identity threshold", async ({ page }) => {
+    await login(page);
+    await nav(page, "Settings");
+    await expect(page.getByText("Voice reminders", { exact: true })).toBeVisible();
+    await page.getByRole("textbox", { name: "Identity threshold for voice" }).fill("0.5");
+    await expect(page.getByText(/Never below the identity confidence threshold/).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save settings" })).toBeDisabled();
+    await page.getByRole("textbox", { name: "Identity threshold for voice" }).fill("0.95");
+    await page.getByLabel("Play voice reminders").check();
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await expect(page.getByText("Settings saved.")).toBeVisible();
+  });
+
+  for (const [name, size] of Object.entries(SIZES)) {
+    test(`accessibility and no overflow at ${name}`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await login(page);
+      await go(page, "/admin/settings");
+      expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
+      expect(await overflows(page)).toBe(false);
+      await page.getByRole("link", { name: "Patients", exact: true }).first().click().catch(() => {});
+    });
+  }
+});

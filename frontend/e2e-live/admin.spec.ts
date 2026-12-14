@@ -162,3 +162,27 @@ test("detections from a simulation are labelled SIMULATED for the care team", as
   await go(page, "/dashboard");
   await expect(page.getByText("SIMULATED DATA")).toBeVisible();
 });
+
+test("voice reminder: a recording is stored on the server, listed after a reload, and deleted", async ({ page }) => {
+  await login(page, "admin@example.test");
+  await go(page, "/admin/patients/1");
+  // An earlier test may have withdrawn this patient's consent; recordings need it, so record it again.
+  await page.getByRole("button", { name: "ReID enrolment" }).click();
+  const record = page.getByRole("button", { name: "Record consent from patient" });
+  if (await record.isVisible()) { await record.click(); await expect(page.getByRole("button", { name: "Withdraw consent" })).toBeVisible(); }
+  await page.getByRole("button", { name: "Voice reminder" }).click();
+  const label = `Kin ${unique()}`;
+  await page.getByLabel("Who is speaking").fill(label);
+  await page.getByLabel(/person who made this recording agreed/).check();
+  // A minimal WAV header: the server checks the file's first bytes, not its name.
+  const wav = Buffer.concat([Buffer.from("RIFF"), Buffer.from([36, 0, 0, 0]), Buffer.from("WAVEfmt "), Buffer.alloc(24)]);
+  await page.locator('input[type="file"]').setInputFiles({ name: "kin.wav", mimeType: "audio/wav", buffer: wav });
+  await page.getByRole("button", { name: "Add recording" }).click();
+  await expect(page.getByText("Recording added.")).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Voice reminder" }).click();
+  await expect(page.getByText(label)).toBeVisible();
+  await page.getByRole("button", { name: `Delete recording from ${label}` }).click();
+  await page.getByRole("button", { name: "Delete recording", exact: true }).last().click();
+  await expect(page.getByText(label)).toHaveCount(0);
+});

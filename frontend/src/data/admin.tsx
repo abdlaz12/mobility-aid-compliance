@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { mockNow } from "./mock";
-import type { PatientAdmin, ReidSample, Role, Settings, UserRow } from "./types";
+import type { PatientAdmin, ReidSample, Role, Settings, UserRow, VoiceRecording } from "./types";
 
 export const AIDS = ["none", "cane", "crutches", "walker", "rollator", "wheelchair"] as const;
 export const ROOMS = ["R-201", "R-202", "R-203", "R-204", "R-205", "R-206"];
 export const DEFAULT_SETTINGS: Settings = {
   identityConfidenceThreshold: 0.8, aidConfidenceThreshold: 0.6, cooldownMinutes: 10, ackTimeoutMinutes: 10, reminderMinutes: 10, heartbeatTimeoutMinutes: 3,
+  voiceEnabled: false, voiceIdentityThreshold: 0.9, voiceRepeatMinutes: 5, voiceMaxPlays: 3,
   routing: { warning: ["nurse"], escalated: ["nurse", "family"], emergency: ["nurse", "family"] },
 };
 
@@ -57,6 +58,13 @@ export type Admin = {
   /** Live only: fetches the samples of one patient (the mock already has them). */
   loadSamples: (patientId: number) => void;
   users: UserRow[];
+  /** FR6 (stretch): the recordings of a person close to the patient. The mock keeps them in memory and has no sound. */
+  voice: (patientId: number) => VoiceRecording[];
+  loadVoice: (patientId: number) => void;
+  /** Where the audio can be played from, or null when there is no sound (the mock). */
+  voiceAudioUrl: (patientId: number, recordingId: number) => string | null;
+  addVoice: (patientId: number, i: { label: string; recorderAgreed: boolean; file: File | null }) => Maybe<Result>;
+  deleteVoice: (patientId: number, recordingId: number) => Maybe<Result>;
   person: (id: number) => Person | null;
   settings: Settings;
   addPatient: (i: PatientInput) => Maybe<Result & { id?: number }>;
@@ -84,6 +92,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [samples, setSamples] = useState(SAMPLES);
   const [people, setPeople] = useState(USERS);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [voice, setVoice] = useState<Record<number, VoiceRecording[]>>({ 1: [{ id: 1, label: "Daughter", mime: "audio/wav", sizeBytes: 182_000, createdAt: "2026-11-12", plays: 1 }] });
 
   const patch = useCallback((id: number, f: (p: PatientAdmin) => PatientAdmin) => setPatients((all) => all.map((p) => (p.id === id ? f(p) : p))), []);
   const writeSamples = useCallback((id: number, next: ReidSample[]) => {
@@ -98,6 +107,22 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     patient: (id) => patients.find((p) => p.id === id) ?? null,
     samples: (id) => samples[id] ?? [],
     loadSamples: () => {},
+    voice: (id) => voice[id] ?? [],
+    loadVoice: () => {},
+    voiceAudioUrl: () => null,
+    addVoice: (id, i) => {
+      const p = patients.find((x) => x.id === id);
+      if (!p?.consent) return { ok: false, error: "Record the patient's consent before adding a voice recording." };
+      if (p.status !== "active") return { ok: false, error: "A discharged patient cannot have recordings." };
+      if (!i.label.trim()) return { ok: false, error: "Enter who is speaking, for example Daughter." };
+      if (!i.recorderAgreed) return { ok: false, error: "The person who made the recording must have agreed to its use." };
+      if (!i.file) return { ok: false, error: "Choose an audio file." };
+      if ((voice[id] ?? []).length >= 3) return { ok: false, error: "A patient can have at most 3 recordings. Delete one first." };
+      const next = Math.max(0, ...Object.values(voice).flat().map((r) => r.id)) + 1;
+      setVoice((v) => ({ ...v, [id]: [...(v[id] ?? []), { id: next, label: i.label.trim(), mime: i.file!.type || "audio/wav", sizeBytes: i.file!.size, createdAt: today(), plays: 0 }] }));
+      return { ok: true };
+    },
+    deleteVoice: (id, recordingId) => { setVoice((v) => ({ ...v, [id]: (v[id] ?? []).filter((r) => r.id !== recordingId) })); return { ok: true }; },
     users: people.map((u) => ({ ...u, patientCount: u.role === "admin" ? patients.length : patients.filter((p) => p.contacts.some((c) => c.id === u.id)).length })),
     person: (id) => people.find((u) => u.id === id) ?? null,
     settings,
@@ -136,10 +161,10 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     deleteSample: (id, sampleId) => { writeSamples(id, (samples[id] ?? []).filter((s) => s.id !== sampleId)); return { ok: true }; },
     deleteAllSamples: (id) => { writeSamples(id, []); return { ok: true }; },
     // Section 7, and the backend does the same: withdrawing consent always deletes the biometric data.
-    withdrawConsent: (id) => { patch(id, (p) => ({ ...p, consent: null })); writeSamples(id, []); return { ok: true }; },
+    withdrawConsent: (id) => { patch(id, (p) => ({ ...p, consent: null })); writeSamples(id, []); setVoice((v) => ({ ...v, [id]: [] })); return { ok: true }; },
     recordConsent: (id, by) => { patch(id, (p) => ({ ...p, consent: { by, at: today() } })); return { ok: true }; },
     // The backend deletes the samples on discharge as well; consent record and history stay.
-    discharge: (id) => { patch(id, (p) => ({ ...p, status: "discharged" })); writeSamples(id, []); return { ok: true }; },
+    discharge: (id) => { patch(id, (p) => ({ ...p, status: "discharged" })); writeSamples(id, []); setVoice((v) => ({ ...v, [id]: [] })); return { ok: true }; },
     reactivate: (id) => { patch(id, (p) => ({ ...p, status: "active" })); return { ok: true }; },
     addUser: (i) => {
       const email = i.email.trim().toLowerCase();
@@ -156,7 +181,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     },
     resetPassword: () => ({ ok: true, password: `temp-${Math.random().toString(36).slice(2, 8)}-${Math.random().toString(36).slice(2, 6)}` }),
     saveSettings: (next) => { setSettings(next); return { ok: true }; },
-  }), [patients, samples, people, settings, patch, writeSamples]);
+  }), [patients, samples, people, settings, voice, patch, writeSamples]);
 
   return <AdminCtx.Provider value={value}>{children}</AdminCtx.Provider>;
 }

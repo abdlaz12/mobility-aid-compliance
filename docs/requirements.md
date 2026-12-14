@@ -64,7 +64,7 @@ FR10.1 separate individual people in frames with 2 to 5 occupants (M). FR10.2 pa
 ### Stretch
 FR7 activity recognition, FR8 mobility trends.
 
-### FR6: Audio reminders (stretch, proposed 2026-12-02, not approved, not built)
+### FR6: Audio reminders (stretch, proposed 2026-12-02, not approved by the supervisor; built 2026-12-14 against a mock speaker only)
 | ID | Requirement | Priority |
 |---|---|---|
 | FR6.1 | A recording of a person close to the patient (recorded by family or uploaded by an admin) is stored per patient, with the patient's and the recorder's consent | S |

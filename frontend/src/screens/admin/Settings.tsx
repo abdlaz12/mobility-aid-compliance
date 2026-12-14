@@ -3,8 +3,8 @@ import { AlertBadge, Button, Card, Icon, Input, Notice, PageHeader, SectionHeade
 import { DEFAULT_SETTINGS, useAdmin } from "../../data/admin";
 import type { Settings } from "../../data/types";
 
-type Draft = { identity: string; aid: string; cooldown: string; ack: string; reminder: string; heartbeat: string };
-const toDraft = (s: Settings): Draft => ({ identity: s.identityConfidenceThreshold.toFixed(2), aid: s.aidConfidenceThreshold.toFixed(2), cooldown: String(s.cooldownMinutes), ack: String(s.ackTimeoutMinutes), reminder: String(s.reminderMinutes), heartbeat: String(s.heartbeatTimeoutMinutes) });
+type Draft = { identity: string; aid: string; cooldown: string; ack: string; reminder: string; heartbeat: string; voiceOn: string; voiceId: string; voiceEvery: string; voiceMax: string };
+const toDraft = (s: Settings): Draft => ({ identity: s.identityConfidenceThreshold.toFixed(2), aid: s.aidConfidenceThreshold.toFixed(2), cooldown: String(s.cooldownMinutes), ack: String(s.ackTimeoutMinutes), reminder: String(s.reminderMinutes), heartbeat: String(s.heartbeatTimeoutMinutes), voiceOn: s.voiceEnabled ? "on" : "off", voiceId: s.voiceIdentityThreshold.toFixed(2), voiceEvery: String(s.voiceRepeatMinutes), voiceMax: String(s.voiceMaxPlays) });
 
 export function AdminSettings() {
   const { settings, saveSettings } = useAdmin();
@@ -26,9 +26,12 @@ export function AdminSettings() {
 
   const num = (v: string) => Number(v);
   const errors: Partial<Record<keyof Draft, string>> = {};
-  for (const k of ["identity", "aid"] as const) if (!(num(draft[k]) >= 0 && num(draft[k]) <= 1) || draft[k] === "") errors[k] = "Enter a number from 0 to 1.";
+  for (const k of ["identity", "aid", "voiceId"] as const) if (!(num(draft[k]) >= 0 && num(draft[k]) <= 1) || draft[k] === "") errors[k] = "Enter a number from 0 to 1.";
   // Same limits as the backend: cooldown 0 to 1440 minutes (0 means no cooldown), acknowledgement timeout 1 to 1440.
   for (const [k, min] of [["cooldown", 0], ["ack", 1], ["reminder", 0], ["heartbeat", 1]] as const) if (draft[k] === "" || !Number.isInteger(num(draft[k])) || num(draft[k]) < min || num(draft[k]) > 1440) errors[k] = `Enter whole minutes from ${min} to 1440.`;
+  if (!errors.voiceId && num(draft.voiceId) < Math.max(num(draft.identity), 0)) errors.voiceId = "Never below the identity confidence threshold. Enter at least " + num(draft.identity).toFixed(2) + ".";
+  if (draft.voiceEvery === "" || !Number.isInteger(num(draft.voiceEvery)) || num(draft.voiceEvery) < 1 || num(draft.voiceEvery) > 1440) errors.voiceEvery = "Enter whole minutes from 1 to 1440.";
+  if (draft.voiceMax === "" || !Number.isInteger(num(draft.voiceMax)) || num(draft.voiceMax) < 1 || num(draft.voiceMax) > 10) errors.voiceMax = "Enter a whole number from 1 to 10.";
   const valid = Object.keys(errors).length === 0;
 
   const field = (k: keyof Draft, label: string, extra: Record<string, string>, note: string) => {
@@ -67,6 +70,19 @@ export function AdminSettings() {
           </div>
         </Card>
         <Card>
+          <SectionHeader title="Voice reminders" description="A recording of someone close to the patient is played on the corridor speaker while a warning for that patient is open. Stretch feature: no speaker hardware is connected yet." />
+          <label className="mb-5 flex items-center gap-3 text-sm font-semibold">
+            <input type="checkbox" className="size-5" checked={draft.voiceOn === "on"} onChange={(e) => { setDraft({ ...draft, voiceOn: e.target.checked ? "on" : "off" }); setSaved(false); }} />
+            Play voice reminders
+          </label>
+          <div className="grid gap-5 md:grid-cols-2">
+            {field("voiceId", "Identity threshold for voice", {}, ". Voice plays only when the patient is identified at least this confidently. Never below the identity threshold above")}
+            {field("voiceEvery", "Repeat interval in minutes", {}, " minutes")}
+            {field("voiceMax", "Maximum plays per alert", {}, "")}
+          </div>
+          <p className="mt-3 text-xs text-muted">Detections waiting for review never play a voice. Recordings are added on each patient's page and are deleted on discharge or when consent is withdrawn.</p>
+        </Card>
+        <Card>
           <SectionHeader title="Alert routing" description="Who receives each alert level." />
           <div className="overflow-hidden rounded-xl border border-border">
             <table className="w-full border-collapse text-sm">
@@ -95,7 +111,7 @@ export function AdminSettings() {
         </Card>
         <Card className="flex flex-wrap items-center justify-end gap-3">
           <Button variant="secondary" disabled={JSON.stringify(draft) === JSON.stringify(defaults)} onClick={() => { setDraft(defaults); setSaved(false); }}>Reset all to defaults</Button>
-          <Button disabled={!dirty || !valid} onClick={async () => { const r = await saveSettings({ ...settings, identityConfidenceThreshold: num(draft.identity), aidConfidenceThreshold: num(draft.aid), cooldownMinutes: num(draft.cooldown), ackTimeoutMinutes: num(draft.ack), reminderMinutes: num(draft.reminder), heartbeatTimeoutMinutes: num(draft.heartbeat) }); setSaved(r.ok); setFailed(r.ok ? "" : r.error); }}>Save settings</Button>
+          <Button disabled={!dirty || !valid} onClick={async () => { const r = await saveSettings({ ...settings, identityConfidenceThreshold: num(draft.identity), aidConfidenceThreshold: num(draft.aid), cooldownMinutes: num(draft.cooldown), ackTimeoutMinutes: num(draft.ack), reminderMinutes: num(draft.reminder), heartbeatTimeoutMinutes: num(draft.heartbeat), voiceEnabled: draft.voiceOn === "on", voiceIdentityThreshold: num(draft.voiceId), voiceRepeatMinutes: num(draft.voiceEvery), voiceMaxPlays: num(draft.voiceMax) }); setSaved(r.ok); setFailed(r.ok ? "" : r.error); }}>Save settings</Button>
         </Card>
       </div>
     </>

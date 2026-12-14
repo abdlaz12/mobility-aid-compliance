@@ -35,3 +35,27 @@ export async function intakeLatency(opts: { since?: Date; limit?: number } = {})
   // generatedAt lets a client mark "now" using the server's clock, so a measurement never depends on two clocks agreeing.
   return { ...summarise(rows.flatMap((r) => (r.alert ? [r.sentAt!.getTime() - r.alert.detection.receivedAt.getTime()] : [])).filter((x) => x >= 0)), generatedAt: new Date().toISOString() };
 }
+
+/**
+ * How often did the adapter abstain? An event with aid label "unknown" is an abstention: either the cluster looked like
+ * several people (merged) or the window had no clear majority or enough confidence (uncertain). Needed to judge the
+ * model and to find out why an alert did not appear.
+ */
+export async function abstainSummary(opts: { since?: Date } = {}) {
+  const where = { eventType: "detection", ...(opts.since ? { timestamp: { gte: opts.since } } : {}) };
+  const [total, merged, unknownLabel, unknownMerged] = await Promise.all([
+    prisma.detection.count({ where }),
+    prisma.detection.count({ where: { ...where, merged: true } }),
+    prisma.detection.count({ where: { ...where, aidLabel: "unknown" } }),
+    prisma.detection.count({ where: { ...where, aidLabel: "unknown", merged: true } }),
+  ]);
+  const abstained = unknownLabel; // a merged cluster is always sent as unknown, so merged is a part of it
+  const rate = (n: number) => (total === 0 ? null : n / total);
+  return {
+    total, abstained, abstainRate: rate(abstained),
+    merged: unknownMerged, mergedRate: rate(unknownMerged),
+    uncertain: abstained - unknownMerged, uncertainRate: rate(abstained - unknownMerged),
+    mergedFlagged: merged, // events carrying merged=true, whatever label they got (should equal `merged`)
+    generatedAt: new Date().toISOString(),
+  };
+}

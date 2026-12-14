@@ -645,3 +645,42 @@ test("heartbeat: unreachable caregivers are counted only while Pushover is on", 
   assert.equal(await m.heartbeat.unreachableCaregivers({}), 0);
   assert.ok((await m.heartbeat.unreachableCaregivers({ PUSHOVER_APP_TOKEN: "t" })) > 0, "the seeded users have no key");
 });
+
+// ---- Abstention: an "unknown" aid never raises an alert, goes to review and is counted --------------------
+const unknownEv = (patient: string | null, extra: Record<string, unknown> = {}, confidence = 0.9) => ({
+  ...ev(patient ?? "x", "unknown"), identity: { patient_id: patient, confidence: 0.95 }, aid: { label: "unknown", confidence }, ...extra,
+});
+
+test("abstain: an unknown aid for an identified patient creates no alert and goes to review, whatever the confidence", async () => {
+  for (const c of [0.9, 0.2]) {
+    const r = await m.processDetection(unknownEv("P-0042", {}, c));
+    assert.deepEqual([r.alertLevel, r.needsReview], [null, true], `confidence ${c}`);
+  }
+  assert.equal(await m.prisma.alert.count(), 0);
+  assert.equal(await m.prisma.detection.count({ where: { aidLabel: "unknown", needsReview: true } }), 2);
+});
+
+test("abstain: a merged cluster is stored with its audit values and also raises no alert, also for a patient prescribed that aid", async () => {
+  const r = await m.processDetection(unknownEv("P-0043", { merged: true, n_points: 412 }));
+  assert.deepEqual([r.alertLevel, r.needsReview], [null, true]);
+  const row = await m.prisma.detection.findUniqueOrThrow({ where: { id: r.detectionId } });
+  assert.deepEqual([row.merged, row.nPoints, row.aidLabel], [true, 412, "unknown"]);
+  // Nothing about this person changes the cooldown: a real violation straight afterwards still alerts.
+  assert.equal(await level("P-0043", "none"), "warning");
+});
+
+test("abstain: an unknown aid for an unidentified person is simply excluded, not queued for review", async () => {
+  const r = await m.processDetection(unknownEv(null));
+  assert.deepEqual([r.alertLevel, r.needsReview], [null, false]);
+});
+
+test("abstain: the summary counts abstentions, merged and uncertain separately", async () => {
+  await m.prisma.detection.deleteMany(); // the summary counts every stored detection
+  await m.processDetection(unknownEv("P-0042", { merged: true, n_points: 300 }));
+  await m.processDetection(unknownEv("P-0042"));
+  await m.processDetection(ev("P-0042", "walker"));
+  const { abstainSummary } = await import("./metrics");
+  const s = await abstainSummary();
+  assert.deepEqual([s.total, s.abstained, s.merged, s.uncertain, s.mergedFlagged], [3, 2, 1, 1, 1]);
+  assert.ok(Math.abs((s.abstainRate ?? 0) - 2 / 3) < 1e-9);
+});

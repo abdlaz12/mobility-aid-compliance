@@ -494,6 +494,18 @@ try {
   console.log("# intake input hardening");
   const raw = (text, extra = {}) => fetch(`${BASE}/api/detections`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${KEY}`, ...extra }, body: text }).then((r) => r.status);
   const post = (o) => raw(JSON.stringify({ ...goodEvent(), ...o }));
+
+  console.log("# abstention metrics (admin only)");
+  check("anonymous cannot read the abstain numbers", await status(anon, "/api/metrics/abstain"), 401);
+  check("nurse cannot read the abstain numbers", await status(nurse, "/api/metrics/abstain"), 403);
+  check("a bad 'since' is refused", await status(admin, "/api/metrics/abstain?since=yesterday"), 400);
+  const abs0 = await (await admin("/api/metrics/abstain")).json();
+  const abstainEvent = { ...goodEvent(), aid: { label: "unknown", confidence: 0.5 }, merged: true, n_points: 350 };
+  check("an unknown, merged event is accepted", await raw(JSON.stringify(abstainEvent)), 201);
+  const abs1 = await (await admin("/api/metrics/abstain")).json();
+  check("the summary counted it as an abstention and as merged", [abs1.total - abs0.total, abs1.abstained - abs0.abstained, abs1.merged - abs0.merged], [1, 1, 1]);
+  check("a merged flag that is not a boolean is refused", await post({ merged: "yes" }), 400);
+
   check("a normal event is accepted", await post({}), 201);
   check("a 20 KiB body is refused (413)", await raw(JSON.stringify({ ...goodEvent(), model_version: "x".repeat(20 * 1024) })), 413);
   check("a long room_id is refused", await post({ room_id: "R".repeat(33) }), 400);

@@ -86,6 +86,8 @@ export async function processDetection(e: DetectionEvent): Promise<IntakeResult>
         aidLabel: e.aid.label,
         aidConfidence: e.aid.confidence,
         modelVersion: e.model_version ?? null,
+        nPoints: e.n_points ?? null,
+        merged: e.merged ?? false,
         needsReview: decision.needsReview,
         timestamp: new Date(e.timestamp),
       },

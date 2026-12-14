@@ -16,6 +16,8 @@ export type DetectionEvent = {
   aid: { label: string; confidence: number };
   event_type: "detection" | "fall_indication";
   model_version?: string;
+  n_points?: number;
+  merged?: boolean;
 };
 
 const ajv = new Ajv2020({ allErrors: true, strict: false });

@@ -72,7 +72,7 @@
       "properties": {
         "label": {
           "type": "string",
-          "description": "Detected mobility aid: none (walks without an aid), crutches, cane, walker, wheelchair, and rollator once the seven-class model is used. The model's own class ids are translated to these labels by the pipeline (ml/pipeline/mobility_pipeline/classes.py); a label the web system does not list is stored and flagged for review.",
+          "description": "Detected mobility aid: none (walks without an aid), crutches, cane, walker, rollator, wheelchair, or unknown when the model or the adapter abstains (merged cluster, no clear majority, low confidence). unknown is stored, flagged for review and never raises an alert. The model's own class names are translated to these labels by the pipeline (ml/pipeline/mobility_pipeline/classes.py); any other label is stored and flagged for review.",
           "minLength": 1,
           "maxLength": 32
         },
@@ -95,6 +95,16 @@
       "type": "string",
       "description": "Optional. Version of the model that produced the event.",
       "maxLength": 64
+    },
+    "n_points": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000000,
+      "description": "Optional audit value: points in the person's cluster (median over the smoothing window). A quality indicator, never the points themselves."
+    },
+    "merged": {
+      "type": "boolean",
+      "description": "Optional audit value: true when the cluster looked like two or more people that could not be separated. Such an event carries aid.label unknown."
     }
   },
   "examples": [

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import { mockNow } from "./mock";
 import type { PatientAdmin, ReidSample, Role, Settings, UserRow } from "./types";
 
-export const AIDS = ["none", "cane", "crutches", "walker", "wheelchair"] as const;
+export const AIDS = ["none", "cane", "crutches", "walker", "rollator", "wheelchair"] as const;
 export const ROOMS = ["R-201", "R-202", "R-203", "R-204", "R-205", "R-206"];
 export const DEFAULT_SETTINGS: Settings = {
   identityConfidenceThreshold: 0.8, aidConfidenceThreshold: 0.6, cooldownMinutes: 10, ackTimeoutMinutes: 10, reminderMinutes: 10, heartbeatTimeoutMinutes: 3,

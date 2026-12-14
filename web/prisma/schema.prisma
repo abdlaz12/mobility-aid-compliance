@@ -43,7 +43,7 @@ model Zone {
 
 model MobilityAid {
   id   Int    @id @default(autoincrement())
-  name String @unique // none / cane / crutches / walker / wheelchair
+  name String @unique // none / cane / crutches / walker / rollator / wheelchair
 
   reidProfiles  ReidProfile[]
   prescriptions Prescription[]
@@ -130,6 +130,8 @@ model Detection {
   aidLabel           String // detected aid label exactly as received
   aidConfidence      Float
   modelVersion       String?
+  nPoints            Int? // audit: points in the person's cluster (a quality indicator, never the points)
+  merged             Boolean  @default(false) // audit: the cluster looked like several people; the adapter reported unknown
   activityState      String? // stretch: walking / standing / sitting / stationary
   needsReview        Boolean  @default(false) // low confidence: no alert, flagged for manual review
   timestamp          DateTime

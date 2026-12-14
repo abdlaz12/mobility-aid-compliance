@@ -65,6 +65,12 @@ test("validator rejects out-of-range, missing and extra fields", () => {
   assert.equal(validateDetectionEvent(noRoom).ok, false);
   assert.equal(validateDetectionEvent(null).ok, false);
 });
+test("validator takes the optional audit values and the unknown label, and refuses bad ones", () => {
+  assert.equal(validateDetectionEvent({ ...ok, aid: { label: "unknown", confidence: 0.4 }, merged: true, n_points: 412 }).ok, true);
+  for (const bad of [{ merged: "yes" }, { n_points: -1 }, { n_points: 1.5 }, { n_points: "many" }]) {
+    assert.equal(validateDetectionEvent({ ...ok, ...bad }).ok, false, JSON.stringify(bad));
+  }
+});
 test("api key check", () => {
   assert.equal(checkBearerKey("Bearer s3cret", "s3cret"), "ok");
   assert.equal(checkBearerKey("Bearer wrong", "s3cret"), "unauthorized");

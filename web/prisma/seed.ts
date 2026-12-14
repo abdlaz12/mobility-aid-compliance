@@ -6,7 +6,7 @@ const prisma = new PrismaClient();
 const DEMO_PASSWORD = "demo-password-1";
 
 async function main() {
-  for (const name of ["none", "cane", "crutches", "walker", "wheelchair"]) {
+  for (const name of ["none", "cane", "crutches", "walker", "rollator", "wheelchair"]) {
     await prisma.mobilityAid.upsert({ where: { name }, update: {}, create: { name } });
   }
   for (const zoneName of ["R-204", "R-205", "H-2"]) {

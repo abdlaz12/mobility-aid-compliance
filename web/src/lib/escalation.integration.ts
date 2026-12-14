@@ -67,6 +67,10 @@ beforeEach(async () => {
   await m.prisma.systemEvent.deleteMany();
   await m.prisma.serviceStatus.deleteMany();
   await m.prisma.setting.deleteMany(); // every test starts from the defaults and the environment
+  await m.prisma.voicePlay.deleteMany();
+  await m.prisma.voiceRecording.deleteMany();
+  (await import("./voice/speaker")).mockSpeaker().calls.length = 0;
+  (await import("./voice/speaker")).mockSpeaker().failWith = null;
   await m.prisma.alert.deleteMany(); // old alerts would count as part of an episode (cooldown)
   await m.prisma.patient.updateMany({ data: { status: "active" } });
 });
@@ -683,4 +687,143 @@ test("abstain: the summary counts abstentions, merged and uncertain separately",
   const s = await abstainSummary();
   assert.deepEqual([s.total, s.abstained, s.merged, s.uncertain, s.mergedFlagged], [3, 2, 1, 1, 1]);
   assert.ok(Math.abs((s.abstainRate ?? 0) - 2 / 3) < 1e-9);
+});
+
+// ---- FR6 voice reminder (mock speaker) ---------------------------------------------------------------------
+const WAV = Buffer.concat([Buffer.from("RIFF"), Buffer.from([0, 0, 0, 0]), Buffer.from("WAVE"), Buffer.alloc(64)]);
+const voiceOn = (extra: Record<string, unknown> = {}) => Promise.all(Object.entries({ voiceEnabled: true, ...extra }).map(([k, v]) => setSetting(k, v)));
+const speaker = async () => (await import("./voice/speaker")).mockSpeaker();
+async function recordingFor(code: string, consent: "patient" | null = "patient") {
+  const p = await m.prisma.patient.findUniqueOrThrow({ where: { code } });
+  await m.prisma.patient.update({ where: { id: p.id }, data: { consentBy: consent, consentAt: consent ? new Date() : null } });
+  const { addRecording } = await import("./voice");
+  const r = await addRecording(p.id, { label: "Daughter", mime: "audio/wav", audio: WAV, recorderConsent: true });
+  return { patientId: p.id, result: r };
+}
+const evAt = (patient: string, aid: string, identity: number, aidConf = 0.95) => ({ ...ev(patient, aid), identity: { patient_id: patient, confidence: identity }, aid: { label: aid, confidence: aidConf } });
+const plays = () => m.prisma.voicePlay.findMany({ orderBy: { id: "asc" } });
+
+test("voice: a warning for an identified patient plays their recording at the room of the detection, after the alert exists", async () => {
+  await voiceOn();
+  const { patientId } = await recordingFor("P-0042");
+  const r = await m.processDetection(evAt("P-0042", "none", 0.95));
+  assert.equal(r.alertLevel, "warning");
+  const alert = await m.prisma.alert.findFirstOrThrow({ where: { detectionId: r.detectionId } });
+  assert.equal((await notes(alert.id)).length > 0, true, "the nurse was still notified");
+  const p = await plays();
+  assert.deepEqual(p.map((x) => [x.patientId, x.alertId, x.location, x.speaker, x.status]), [[patientId, alert.id, "R-204", "mock", "played"]]);
+  assert.deepEqual((await speaker()).calls.map((c) => c.location), ["R-204"]);
+});
+
+test("voice: off by default", async () => {
+  await recordingFor("P-0042");
+  assert.equal((await m.processDetection(evAt("P-0042", "none", 0.99))).alertLevel, "warning");
+  assert.equal((await plays()).length, 0);
+});
+
+test("voice: an identity score between the alert threshold and the voice threshold alerts but stays silent", async () => {
+  await voiceOn();
+  await recordingFor("P-0042");
+  assert.equal((await m.processDetection(evAt("P-0042", "none", 0.85))).alertLevel, "warning");
+  assert.equal((await plays()).length, 0);
+  assert.equal((await speaker()).calls.length, 0);
+});
+
+test("voice: a detection that needs review never plays", async () => {
+  await voiceOn();
+  await recordingFor("P-0042");
+  const r = await m.processDetection(evAt("P-0042", "none", 0.99, 0.3)); // aid confidence below the threshold
+  assert.deepEqual([r.alertLevel, r.needsReview], [null, true]);
+  assert.equal((await plays()).length, 0);
+  const u = await m.processDetection({ ...evAt("P-0042", "none", 0.99), aid: { label: "unknown", confidence: 0.9 } });
+  assert.equal(u.needsReview, true);
+  assert.equal((await plays()).length, 0);
+});
+
+test("voice: nothing plays without a recording, for an unidentified person, or for a patient who complies", async () => {
+  await voiceOn();
+  assert.equal((await m.processDetection(evAt("P-0042", "none", 0.99))).alertLevel, "warning"); // no recording yet
+  assert.equal((await plays()).length, 0);
+  await m.prisma.alert.deleteMany();
+  await recordingFor("P-0042");
+  const stranger = { ...evAt("P-0042", "none", 0.99), identity: { patient_id: null, confidence: 0.99 } };
+  assert.equal((await m.processDetection(stranger)).alertLevel, null);
+  assert.equal((await m.processDetection(evAt("P-0042", "walker", 0.99))).alertLevel, "info");
+  assert.equal((await plays()).length, 0);
+});
+
+test("voice: repeats during the same episode only after the interval, and never beyond the maximum", async () => {
+  await voiceOn({ voiceMaxPlays: 2, cooldownMinutes: 60 });
+  await recordingFor("P-0042");
+  const first = await m.processDetection(evAt("P-0042", "none", 0.95));
+  assert.equal(first.alertLevel, "warning");
+  const again = await m.processDetection(evAt("P-0042", "none", 0.95));
+  assert.match(again.reason, /cooldown/);
+  assert.equal((await plays()).length, 1, "the repeat interval (5 minutes) has not passed");
+  await m.prisma.voicePlay.updateMany({ data: { createdAt: new Date(Date.now() - 6 * 60_000) } });
+  await m.processDetection(evAt("P-0042", "none", 0.95));
+  assert.equal((await plays()).length, 2);
+  await m.prisma.voicePlay.updateMany({ data: { createdAt: new Date(Date.now() - 12 * 60_000) } });
+  await m.processDetection(evAt("P-0042", "none", 0.95));
+  assert.equal((await plays()).length, 2, "the maximum of 2 is reached");
+  assert.equal(new Set((await plays()).map((p) => p.alertId)).size, 1, "all plays belong to one episode");
+});
+
+test("voice: once a nurse acknowledged the warning, the recording stops", async () => {
+  await voiceOn({ cooldownMinutes: 60 });
+  await recordingFor("P-0042");
+  const r = await m.processDetection(evAt("P-0042", "none", 0.95));
+  await m.prisma.alert.updateMany({ where: { detectionId: r.detectionId }, data: { status: "acknowledged", acknowledgedAt: new Date() } });
+  await m.prisma.voicePlay.updateMany({ data: { createdAt: new Date(Date.now() - 6 * 60_000) } });
+  await m.processDetection(evAt("P-0042", "none", 0.95));
+  assert.equal((await plays()).length, 1);
+});
+
+test("voice: a speaker that fails is logged, and the alert and its notifications are untouched", async () => {
+  await voiceOn();
+  await recordingFor("P-0042");
+  (await speaker()).failWith = "no sound card";
+  const r = await m.processDetection(evAt("P-0042", "none", 0.95));
+  assert.equal(r.alertLevel, "warning");
+  const alert = await m.prisma.alert.findFirstOrThrow({ where: { detectionId: r.detectionId } });
+  assert.equal((await notes(alert.id)).length > 0, true);
+  const p = await plays();
+  assert.deepEqual(p.map((x) => [x.status, x.error]), [["failed", "no sound card"]]);
+});
+
+test("voice: withdrawing consent deletes the recordings and keeps the history of plays without the voice", async () => {
+  await voiceOn();
+  const { patientId } = await recordingFor("P-0042");
+  await m.processDetection(evAt("P-0042", "none", 0.95));
+  assert.equal(await m.prisma.voiceRecording.count({ where: { patientId } }), 1);
+  assert.deepEqual((await m.reid.withdrawConsent(patientId)).ok, true);
+  assert.equal(await m.prisma.voiceRecording.count({ where: { patientId } }), 0);
+  const p = await plays();
+  assert.deepEqual([p.length, p[0].recordingId], [1, null]);
+});
+
+test("voice: a recording needs consent on file, a recorder's agreement and an admitted patient, and there is a limit", async () => {
+  const { patientId, result } = await recordingFor("P-0043", null);
+  assert.equal(result.ok, false);
+  assert.match((result as { error: string }).error, /consent/);
+  const { addRecording } = await import("./voice");
+  await m.reid.recordConsent(patientId, "patient");
+  for (let i = 0; i < 3; i++) assert.equal((await addRecording(patientId, { label: `R${i}`, mime: "audio/wav", audio: WAV, recorderConsent: true })).ok, true);
+  const fourth = await addRecording(patientId, { label: "R4", mime: "audio/wav", audio: WAV, recorderConsent: true });
+  assert.equal(fourth.ok, false);
+  await m.prisma.patient.update({ where: { id: patientId }, data: { status: "discharged" } });
+  await m.prisma.voiceRecording.deleteMany({ where: { patientId } });
+  assert.match(((await addRecording(patientId, { label: "R5", mime: "audio/wav", audio: WAV, recorderConsent: true })) as { error: string }).error, /discharged/);
+});
+
+test("voice: several recordings take turns during an episode", async () => {
+  await voiceOn({ cooldownMinutes: 60, voiceMaxPlays: 3 });
+  const { patientId } = await recordingFor("P-0042");
+  const { addRecording } = await import("./voice");
+  await addRecording(patientId, { label: "Son", mime: "audio/wav", audio: WAV, recorderConsent: true });
+  await m.processDetection(evAt("P-0042", "none", 0.95));
+  await m.prisma.voicePlay.updateMany({ data: { createdAt: new Date(Date.now() - 6 * 60_000) } });
+  await m.processDetection(evAt("P-0042", "none", 0.95));
+  const used = (await plays()).map((p) => p.recordingId);
+  assert.equal(new Set(used).size, 2);
 });

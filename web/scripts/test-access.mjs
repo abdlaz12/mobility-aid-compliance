@@ -481,6 +481,54 @@ try {
   } finally {
     check("reset all settings (always, so other tests are unaffected)", await status(admin, "/api/settings", "DELETE"), 200);
   }
+  console.log("# voice reminders (stretch, mock speaker; admin only)");
+  const wavB64 = Buffer.concat([Buffer.from("RIFF"), Buffer.from([0, 0, 0, 0]), Buffer.from("WAVE"), Buffer.alloc(64, 7)]).toString("base64");
+  const vbody = (o = {}) => ({ label: "Daughter", mime: "audio/wav", data: wavB64, recorderConsent: true, ...o });
+  const vcode = `V-${Date.now().toString(36).toUpperCase()}`;
+  const nurse2Id = (await (await admin("/api/users")).json()).users.find((u) => u.email === "nurse2@example.test").id;
+  const vp = (await (await call(admin, "/api/patients", "POST", { code: vcode, name: "Voice Test", room: "R-204", aid: "walker" })).json()).patient.id;
+  const voicePath = `/api/patients/${vp}/voice`;
+  await call(admin, `/api/patients/${vp}/contacts`, "PUT", { userIds: [nurse2Id] });
+  check("anonymous cannot list recordings", await status(anon, voicePath), 401);
+  check("nurse cannot list recordings", await status(nurse2, voicePath), 403);
+  check("family cannot list recordings", await status(family2, voicePath), 403);
+  check("nurse cannot upload", (await call(nurse2, voicePath, "POST", vbody())).status, 403);
+  check("nurse cannot delete", await status(nurse2, voicePath, "DELETE"), 403);
+  check("a recording needs the patient's consent first (409)", (await call(admin, voicePath, "POST", vbody())).status, 409);
+  await call(admin, `/api/patients/${vp}`, "PATCH", { consent: "patient" });
+  for (const [name, o] of [["a recorder who did not agree", { recorderConsent: false }], ["no recorder agreement at all", { recorderConsent: undefined }], ["a long label", { label: "x".repeat(61) }],
+    ["an image type", { mime: "image/png" }], ["a type that does not match the bytes", { mime: "audio/mpeg" }], ["data that is not base64", { data: "%%%" }],
+    ["a script renamed as audio", { data: Buffer.from("<script>alert(1)</script>").toString("base64") }], ["a recording over 2 MB", { data: Buffer.alloc(2 * 1024 * 1024 + 100, 1).toString("base64") }]]) {
+    check(`${name} is refused`, [400, 413].includes((await call(admin, voicePath, "POST", vbody(o))).status), true);
+  }
+  const up = await call(admin, voicePath, "POST", vbody());
+  const recId = (await up.json()).id;
+  check("admin uploads a recording", up.status, 201);
+  const vlist = await (await admin(voicePath)).json();
+  check("the list shows metadata but never the audio", [vlist.recordings.length, vlist.recordings[0].label, JSON.stringify(vlist).includes(wavB64), "audio" in vlist.recordings[0]], [1, "Daughter", false, false]);
+  const audio = await admin(`${voicePath}/${recId}/audio`);
+  check("admin can preview the audio, not cached", [audio.status, audio.headers.get("content-type"), audio.headers.get("cache-control"), Buffer.from(await audio.arrayBuffer()).toString("base64")], [200, "audio/wav", "no-store", wavB64]);
+  check("nurse cannot fetch the audio", await status(nurse2, `${voicePath}/${recId}/audio`), 403);
+  check("anonymous cannot fetch the audio", await status(anon, `${voicePath}/${recId}/audio`), 401);
+  check("a wrong recording id is 404", [await status(admin, `${voicePath}/99999999/audio`), await status(admin, `${voicePath}/abc/audio`)], [404, 404]);
+  check("a bad recordingId on delete is refused, an unknown one is 404", [await status(admin, `${voicePath}?recordingId=abc`, "DELETE"), await status(admin, `${voicePath}?recordingId=99999999`, "DELETE")], [400, 404]);
+  for (let i = 0; i < 2; i++) await call(admin, voicePath, "POST", vbody({ label: `Extra ${i}` }));
+  check("a patient has at most 3 recordings (409)", (await call(admin, voicePath, "POST", vbody({ label: "Fourth" }))).status, 409);
+  check("one recording is deleted on request", [await status(admin, `${voicePath}?recordingId=${recId}`, "DELETE"), (await (await admin(voicePath)).json()).recordings.length], [200, 2]);
+  const nurseSees = JSON.stringify(await (await nurse2(`/api/patients/${vp}`)).json()) + JSON.stringify(await (await admin(`/api/patients/${vp}`)).json());
+  check("patient pages never carry recordings", nurseSees.includes("recorderConsent") || nurseSees.includes("audio"), false);
+
+  check("voice reminders can be switched on", (await call(admin, "/api/settings", "PUT", { voiceEnabled: true })).status, 200);
+  check("a non-boolean switch is refused", (await call(admin, "/api/settings", "PUT", { voiceEnabled: "yes" })).status, 400);
+  check("a violation by the identified patient raises a warning", (await sendFull(vcode, "none")).alert, "warning");
+  const vAlert = (await (await admin("/api/alerts?level=warning")).json()).alerts.find((a) => a.patient.code === vcode);
+  const vDetail = await (await nurse2(`/api/alerts/${vAlert.id}`)).json();
+  check("the assigned nurse sees that a reminder was played, where, and nothing about the recording", [vDetail.voicePlays.map((p) => [p.status, p.location]), JSON.stringify(vDetail).includes("recordingId"), JSON.stringify(vDetail).includes("Daughter")], [[["played", "R-204"]], false, false]);
+  check("settings can be reset one by one, including the reminder and voice keys", (await admin("/api/settings?keys=voiceEnabled,reminderMinutes,heartbeatTimeoutMinutes", { method: "DELETE" })).status, 200);
+  check("discharge deletes the recordings (FR6.5)", [(await call(admin, `/api/patients/${vp}`, "PATCH", { status: "discharged" })).status, (await (await admin(voicePath)).json()).recordings.length], [200, 0]);
+  check("the play history stays, without the voice", (await (await admin(voicePath)).json()).recentPlays.length, 1);
+  check("a discharged patient gets no new recording", (await call(admin, voicePath, "POST", vbody())).status, 409);
+
   console.log("# latency metrics (admin only)");
   check("anonymous cannot read the metrics", await status(anon, "/api/metrics/latency"), 401);
   check("nurse cannot read the metrics", await status(nurse, "/api/metrics/latency"), 403);

@@ -65,13 +65,15 @@ model Patient {
   consentAt    DateTime?
   createdAt    DateTime  @default(now())
 
-  zone           Zone?            @relation(fields: [zoneId], references: [id])
-  reidProfiles   ReidProfile[]
-  contacts       PatientContact[]
-  prescriptions  Prescription[]
-  detections     Detection[]
-  alerts         Alert[]
-  audioReminders AudioReminder[]
+  zone            Zone?            @relation(fields: [zoneId], references: [id])
+  reidProfiles    ReidProfile[]
+  voiceRecordings VoiceRecording[]
+  voicePlays      VoicePlay[]
+  contacts        PatientContact[]
+  prescriptions   Prescription[]
+  detections      Detection[]
+  alerts          Alert[]
+  audioReminders  AudioReminder[]
 
   @@map("patients")
 }
@@ -88,6 +90,48 @@ model ReidProfile {
   mobilityAid MobilityAid? @relation(fields: [mobilityAidId], references: [id])
 
   @@map("reid_profiles")
+}
+
+/// FR6 (stretch, mock speaker): a recording of a person close to the patient. The audio is a column, not a file, so that
+/// deleting the row deletes the recording (discharge, withdrawn consent) in one transaction. Personal data: admin only.
+model VoiceRecording {
+  id                Int      @id @default(autoincrement())
+  patientId         Int
+  label             String // the relationship ("Daughter"), never a full name
+  mime              String
+  sizeBytes         Int
+  audio             Bytes
+  recorderConsentAt DateTime // the recorder agreed to this use; a recording is never stored without it
+  createdAt         DateTime @default(now())
+
+  patient Patient     @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  plays   VoicePlay[]
+
+  @@index([patientId])
+  @@map("voice_recordings")
+}
+
+/// Every attempt to play a recording. Kept when the recording is deleted (recordingId becomes null), so the history shows
+/// that a reminder was played without keeping the voice.
+model VoicePlay {
+  id                 Int      @id @default(autoincrement())
+  patientId          Int
+  alertId            Int?
+  detectionId        Int
+  recordingId        Int?
+  location           String // the room or hallway of the detection, where the speaker is
+  speaker            String // mock / (a device name later)
+  status             String // played / failed
+  error              String?
+  identityConfidence Float
+  createdAt          DateTime @default(now())
+
+  patient   Patient         @relation(fields: [patientId], references: [id])
+  alert     Alert?          @relation(fields: [alertId], references: [id])
+  recording VoiceRecording? @relation(fields: [recordingId], references: [id], onDelete: SetNull)
+
+  @@index([alertId])
+  @@map("voice_plays")
 }
 
 model PatientContact {
@@ -167,6 +211,7 @@ model Alert {
   detection      Detection      @relation(fields: [detectionId], references: [id])
   acknowledgedBy User?          @relation("AcknowledgedBy", fields: [acknowledgedById], references: [id])
   notifications  Notification[]
+  voicePlays     VoicePlay[]
 
   @@index([status, level])
   @@map("alerts")
@@ -234,9 +279,9 @@ model SystemEvent {
 
 /// Last time a part of the system reported in. Key "model" is the model service (POST /api/model/heartbeat).
 model ServiceStatus {
-  key       String   @id
-  seenAt    DateTime
-  detail    String? // model_version as the service reported it
+  key    String   @id
+  seenAt DateTime
+  detail String? // model_version as the service reported it
 
   @@map("service_status")
 }

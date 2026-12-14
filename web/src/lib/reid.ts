@@ -25,6 +25,8 @@ export async function withdrawConsent(patientId: number): Promise<{ ok: true; de
   if (!p) return fail(404, "Patient not found");
   const [removed] = await prisma.$transaction([
     prisma.reidProfile.deleteMany({ where: { patientId } }),
+    // FR6.5: a voice recording is deleted with the consent, like the embeddings.
+    prisma.voiceRecording.deleteMany({ where: { patientId } }),
     prisma.patient.update({ where: { id: patientId }, data: { consentBy: null, consentAt: null } }),
   ]);
   return { ok: true, deleted: removed.count };

@@ -14,6 +14,14 @@ export type Settings = {
   reminderMinutes: number;
   /** The model service counts as offline when it has not reported for this long. */
   heartbeatTimeoutMinutes: number;
+  /** FR6 (stretch): play the recorded voice of a loved one on the corridor speaker. Off until an administrator turns it on. */
+  voiceEnabled: boolean;
+  /** Playback needs an identity score at least this high, and never below the alert threshold (a wrong voice is worse than a wrong alert). */
+  voiceIdentityThreshold: number;
+  /** Minutes between two plays during one episode. */
+  voiceRepeatMinutes: number;
+  /** Most plays during one episode (one alert). */
+  voiceMaxPlays: number;
   routing: Routing;
 };
 
@@ -25,6 +33,10 @@ export const DEFAULTS: Settings = {
   ackTimeoutMinutes: 10,
   reminderMinutes: 10,
   heartbeatTimeoutMinutes: 3,
+  voiceEnabled: false,
+  voiceIdentityThreshold: 0.9,
+  voiceRepeatMinutes: 5,
+  voiceMaxPlays: 3,
   routing: { warning: ["nurse"], escalated: ["nurse", "family"], emergency: ["nurse", "family"] },
 };
 
@@ -35,6 +47,9 @@ const ENV_NAMES: Partial<Record<keyof Settings, string>> = {
   ackTimeoutMinutes: "ACK_TIMEOUT_MINUTES",
   reminderMinutes: "REMINDER_MINUTES",
   heartbeatTimeoutMinutes: "HEARTBEAT_TIMEOUT_MINUTES",
+  voiceIdentityThreshold: "VOICE_IDENTITY_THRESHOLD",
+  voiceRepeatMinutes: "VOICE_REPEAT_MINUTES",
+  voiceMaxPlays: "VOICE_MAX_PLAYS",
 };
 
 type Env = Record<string, string | undefined>;
@@ -49,7 +64,13 @@ const RANGES = {
   ackTimeoutMinutes: { min: 1, max: 1440, label: "Acknowledgement timeout (minutes)" },
   reminderMinutes: { min: 0, max: 1440, label: "Reminder interval (minutes, 0 turns reminders off)" },
   heartbeatTimeoutMinutes: { min: 1, max: 1440, label: "Detection service offline after (minutes)" },
+  voiceIdentityThreshold: { min: 0, max: 1, label: "Voice reminder identity threshold" },
+  voiceRepeatMinutes: { min: 1, max: 1440, label: "Voice reminder repeat interval (minutes)" },
+  voiceMaxPlays: { min: 1, max: 10, label: "Most voice reminders per episode" },
 } as const;
+
+/** Every key an administrator can change or reset. */
+export const SETTING_KEYS: string[] = [...Object.keys(RANGES), "voiceEnabled", "routing"];
 
 function validRouting(v: unknown): v is Routing {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
@@ -74,6 +95,10 @@ export function resolveSettings(rows: { key: string; value: string }[], env: Env
     if (isNumber(fromDb) && fromDb >= min && fromDb <= max) out[key] = fromDb;
     else if (isNumber(fromEnv) && fromEnv >= 0) out[key] = fromEnv;
   }
+  const voiceDb = stored.has("voiceEnabled") ? safeJson(stored.get("voiceEnabled")!) : undefined;
+  const voiceEnv = env.VOICE_ENABLED;
+  if (typeof voiceDb === "boolean") out.voiceEnabled = voiceDb;
+  else if (voiceEnv !== undefined && voiceEnv !== "") out.voiceEnabled = ["1", "true", "yes", "on"].includes(voiceEnv.toLowerCase());
   const routing = stored.has("routing") ? safeJson(stored.get("routing")!) : undefined;
   if (validRouting(routing)) out.routing = routing;
   return out;
@@ -98,7 +123,7 @@ const fail = (error: string): { ok: false; error: string } => ({ ok: false, erro
 /** Validate an update body. Only known keys; every value inside its range. */
 export function parseSettingsUpdate(raw: Record<string, unknown>): Result<Partial<Settings>> {
   const out: Partial<Settings> = {};
-  const known = new Set<string>([...Object.keys(RANGES), "routing"]);
+  const known = new Set<string>(SETTING_KEYS);
   for (const key of Object.keys(raw)) if (!known.has(key)) return fail(`Unknown setting "${key}".`);
   if (Object.keys(raw).length === 0) return fail("Nothing to update.");
   for (const key of Object.keys(RANGES) as (keyof typeof RANGES)[]) {
@@ -107,6 +132,10 @@ export function parseSettingsUpdate(raw: Record<string, unknown>): Result<Partia
     const { min, max, label } = RANGES[key];
     if (!isNumber(v) || v < min || v > max) return fail(`${label} must be a number from ${min} to ${max}.`);
     out[key] = v;
+  }
+  if ("voiceEnabled" in raw) {
+    if (typeof raw.voiceEnabled !== "boolean") return fail("voiceEnabled must be true or false.");
+    out.voiceEnabled = raw.voiceEnabled;
   }
   if ("routing" in raw) {
     if (!validRouting(raw.routing)) {

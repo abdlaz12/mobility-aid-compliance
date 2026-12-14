@@ -4,6 +4,7 @@ import type { DetectionEvent } from "@/lib/detection-validator";
 import { evaluateDetection } from "@/lib/compliance";
 import { getSettings } from "@/lib/settings";
 import { enqueueForAlert } from "@/lib/notify/queue";
+import { maybePlayVoice } from "@/lib/voice";
 
 export type IntakeResult = {
   created: boolean;
@@ -102,6 +103,7 @@ export async function processDetection(e: DetectionEvent): Promise<IntakeResult>
   }
 
   // The detection is already stored; a failure below must not lose it.
+  let episodeAlertId: number | null = null; // the open warning this detection belongs to, for the voice reminder
   if (decision.alertLevel && patient) {
     const alert = await prisma.alert.create({
       data: {
@@ -124,6 +126,7 @@ export async function processDetection(e: DetectionEvent): Promise<IntakeResult>
         data: { status: "closed", closedAt: new Date() },
       });
     }
+    if (decision.alertLevel === "warning") episodeAlertId = alert.id;
     // Queue the notifications. A failure here must not turn an accepted event into an error:
     // the alert is stored and shows on the dashboard.
     try {
@@ -131,6 +134,14 @@ export async function processDetection(e: DetectionEvent): Promise<IntakeResult>
     } catch (e) {
       console.error("[intake] could not queue notifications:", e instanceof Error ? e.message : e);
     }
+  } else if (patient && decision.reason.startsWith("repeat within cooldown")) {
+    // The person is still without the aid and the warning is still open: the voice may be repeated (FR6.4).
+    episodeAlertId = (await prisma.alert.findFirst({ where: { patientId: patient.id, status: "pending", level: { in: ["warning", "escalated"] } }, orderBy: { id: "desc" }, select: { id: true } }))?.id ?? null;
+  }
+
+  // FR6: after the alert and its notifications, never before, and it can never fail the request.
+  if (patient && episodeAlertId !== null) {
+    await maybePlayVoice({ patientId: patient.id, detectionId: detection.id, alertId: episodeAlertId, identityConfidence: e.identity.confidence, needsReview: decision.needsReview, location: e.room_id, settings });
   }
 
   return {

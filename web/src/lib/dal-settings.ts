@@ -1,7 +1,7 @@
 import { assertRole, HttpError, type SessionUser } from "@/lib/dal";
-import { DEFAULTS, getSettings, overriddenKeys, parseSettingsUpdate, resetSettings, saveSettings } from "@/lib/settings";
+import { DEFAULTS, getSettings, overriddenKeys, parseSettingsUpdate, resetSettings, saveSettings, SETTING_KEYS } from "@/lib/settings";
 
-const KEYS = ["identityConfidenceThreshold", "aidConfidenceThreshold", "cooldownMinutes", "ackTimeoutMinutes", "routing"];
+const KEYS = SETTING_KEYS; // every key, so a reset can name any of them (the old list missed the reminder and heartbeat settings)
 
 export async function readSettings(user: SessionUser) {
   assertRole(user, ["admin"]);

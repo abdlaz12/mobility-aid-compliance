@@ -1,5 +1,6 @@
 // Data access layer. Every read or write of patient data goes through here, and the role and
 // patient-scope rules are enforced here on the server (NFR2.3). The UI hiding a button is not security.
+import { playsForAlert } from "@/lib/voice";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -16,7 +17,7 @@ export type SessionUser = { id: number; name: string; email: string; role: Role 
 /** Thrown by data functions; API routes map it to the HTTP status. */
 export class HttpError extends Error {
   constructor(
-    public status: 400 | 401 | 403 | 404 | 409 | 429,
+    public status: 400 | 401 | 403 | 404 | 409 | 413 | 429,
     message: string,
   ) {
     super(message);
@@ -129,7 +130,9 @@ export async function getAlert(user: SessionUser, id: number) {
   // The reason a message failed can name a person's missing key, so it is for the care team as well.
   const notifications = alert.notifications.map(({ user: recipient, error, ...n }) =>
     user.role === "family" ? n : { ...n, error, recipient: { name: recipient.name, role: recipient.role } });
-  return { ...alert, notifications };
+  // That a voice reminder was played is for the care team too (never which recording or whose voice).
+  if (user.role === "family") return { ...alert, notifications };
+  return { ...alert, notifications, voicePlays: await playsForAlert(id) };
 }
 
 /** Rooms and hallways known to the system, for the admin's room pickers. A new room is still created by typing it (decisions, 2026-11-14). */
@@ -284,7 +287,10 @@ export async function updatePatient(user: SessionUser, id: number, input: Patien
   }
   await prisma.patient.update({ where: { id }, data });
   // Proposal section 7: embeddings are deleted when a patient is discharged. History and alerts stay.
-  if (input.status === "discharged" && current.status !== "discharged") await reid.deleteSamples(id);
+  if (input.status === "discharged" && current.status !== "discharged") {
+    await reid.deleteSamples(id);
+    await prisma.voiceRecording.deleteMany({ where: { patientId: id } }); // FR6.5
+  }
 }
 
 /** Turns a failure from reid.ts into the HttpError the API reports. */

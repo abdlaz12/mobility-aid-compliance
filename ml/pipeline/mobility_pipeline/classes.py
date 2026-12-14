@@ -54,3 +54,15 @@ def labels(n_classes: int) -> list[str]:
         if label not in seen:
             seen.append(label)
     return seen
+
+
+def label_of_name(name: str) -> str:
+    """The web label for a class NAME as it appears in an exported prediction table (the seven classes of the model
+    spec, plus "Unknown" for an abstention). The two rollator classes become one label. A name nobody knows raises:
+    a typo in a table must not quietly turn into an abstention."""
+    key = name.strip().lower().replace(" ", "").replace("_", "").replace("-", "")
+    known = {"walking": "none", "crutches": "crutches", "cane": "cane", "walker": "walker", "rollator": "rollator",
+             "rollatorwalking": "rollator", "rollatorshuffling": "rollator", "wheelchair": "wheelchair", "unknown": "unknown"}
+    if key not in known:
+        raise ValueError(f"unknown aid class name {name!r}; expected one of Walking, Crutches, Cane, Walker, RollatorWalking, RollatorShuffling, Wheelchair, Unknown")
+    return known[key]

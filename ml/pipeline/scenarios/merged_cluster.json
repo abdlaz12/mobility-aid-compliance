@@ -1,0 +1,23 @@
+{
+  "simulated": true,
+  "name": "merged_cluster",
+  "description": "A merged cluster (patient plus the person pushing the wheelchair). The adapter must abstain: no alert, one review item.",
+  "room_id": "H-2",
+  "table": "merged_cluster.csv",
+  "patients": [
+    {
+      "code": "P-SIM-5",
+      "name": "Simulated P-SIM-5",
+      "aid": "wheelchair"
+    }
+  ],
+  "track_patients": {
+    "1": "P-SIM-5"
+  },
+  "expect": {
+    "warnings": {
+      "P-SIM-5": 0
+    },
+    "min_unknown_events": 1
+  }
+}

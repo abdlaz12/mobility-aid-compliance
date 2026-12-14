@@ -62,12 +62,12 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
       const [a, p, s, r] = await Promise.all([
         api<{ alerts: Alert[] }>("/api/alerts"),
         api<{ patients: PatientCard[] }>("/api/patients"),
-        api<{ monitoring: Monitoring["state"]; lastSeenAt?: string | null }>("/api/system/status"),
+        api<{ monitoring: Monitoring["state"]; lastSeenAt?: string | null; modelVersion?: string | null }>("/api/system/status"),
         care ? api<{ detections: ReviewItem[] }>("/api/detections?needs_review=true") : Promise.resolve({ detections: [] as ReviewItem[] }),
       ]);
       if (!alive.current) return;
       setAlerts(a.alerts); setPatients(p.patients); setReview(r.detections);
-      setMonitoring({ state: s.monitoring, lastSeenAt: s.lastSeenAt ?? null });
+      setMonitoring({ state: s.monitoring, lastSeenAt: s.lastSeenAt ?? null, simulated: /simulated|stub/i.test(s.modelVersion ?? "") });
       setUpdatedAt(new Date().toISOString());
       setLoaded(true);
     } catch { /* a failed refresh keeps the last data; the next one tries again */ }

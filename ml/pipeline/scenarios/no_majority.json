@@ -1,0 +1,23 @@
+{
+  "simulated": true,
+  "name": "no_majority",
+  "description": "No class holds 60% of the window. The adapter abstains: no alert, flagged for review.",
+  "room_id": "H-2",
+  "table": "no_majority.csv",
+  "patients": [
+    {
+      "code": "P-SIM-7",
+      "name": "Simulated P-SIM-7",
+      "aid": "walker"
+    }
+  ],
+  "track_patients": {
+    "1": "P-SIM-7"
+  },
+  "expect": {
+    "warnings": {
+      "P-SIM-7": 0
+    },
+    "min_unknown_events": 1
+  }
+}

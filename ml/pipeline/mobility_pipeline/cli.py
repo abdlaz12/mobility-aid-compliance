@@ -7,6 +7,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -84,6 +85,34 @@ def enrol(args: argparse.Namespace) -> int:
     return 0 if ok == len(args.files) else 1
 
 
+def replay(args: argparse.Namespace) -> int:
+    """Replay SIMULATED prediction tables (scenarios/*.json) through the adapter and send the events. No models, no points."""
+    from .replay import ReplayConfig, run_scenario
+    cfg = Config.from_env()
+    pub = None if args.dry_run or args.out else Publisher(cfg.web_url, cfg.api_key, cfg.spool_dir)
+    rc = ReplayConfig(window_s=args.window_s, min_share=args.min_share, min_confidence=args.min_confidence)
+    out = open(args.out, "w") if args.out else None
+    code = 0
+    for path in args.scenario:
+        events, report, sc = run_scenario(path, ReplayConfig(**rc.__dict__))
+        print(f"== {sc['name']} (SIMULATED): {sc['description']}", flush=True)
+        sent: Counter = Counter()
+        for e in events:
+            if out:
+                out.write(json.dumps(e) + "\n")
+            elif pub is None:
+                print(json.dumps(e), flush=True)
+            else:
+                sent[pub.send(e)] += 1
+        if pub:
+            print(f"   events: {dict(sent)}", flush=True)
+            code = code or int(sent["rejected"] > 0)
+        print(f"   report: {json.dumps(report.summary())}", flush=True)
+    if out:
+        out.close()
+    return code
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO)
     ap = argparse.ArgumentParser(prog="mobility_pipeline")
@@ -98,9 +127,17 @@ def main(argv: list[str] | None = None) -> int:
     r.set_defaults(fn=run)
     e = sub.add_parser("enrol", help="create an embedding from calibration frames and register it")
     e.add_argument("--patient", required=True, help="patient code, for example P-0042")
-    e.add_argument("--aid", required=True, choices=["none", "cane", "crutches", "walker", "wheelchair"])
+    e.add_argument("--aid", required=True, choices=["none", "cane", "crutches", "walker", "rollator", "wheelchair"])
     e.add_argument("--assisted", action="store_true", help="recorded with a helper")
     e.add_argument("files", nargs="+")
     e.set_defaults(fn=enrol)
+    p = sub.add_parser("replay", help="replay SIMULATED prediction tables (scenarios/*.json) through smoothing, companion and abstain rules")
+    p.add_argument("scenario", nargs="+", help="scenario file(s), for example scenarios/wheelchair_companion.json")
+    p.add_argument("--dry-run", action="store_true", help="print events instead of sending")
+    p.add_argument("--out", help="write the events to this .jsonl file instead of sending (offline use)")
+    p.add_argument("--window-s", type=float, default=3.0, help="smoothing window in seconds")
+    p.add_argument("--min-share", type=float, default=0.6, help="the majority class must hold this share of the window, else unknown")
+    p.add_argument("--min-confidence", type=float, default=0.5, help="mean confidence of the winning frames must reach this, else unknown")
+    p.set_defaults(fn=replay)
     args = ap.parse_args(argv)
     return args.fn(args)

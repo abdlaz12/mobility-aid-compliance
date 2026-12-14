@@ -150,3 +150,15 @@ test("settings: only the changed value is stored, and it is still there after a 
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Settings saved.")).toBeVisible();
 });
+
+test("detections from a simulation are labelled SIMULATED for the care team", async ({ page, request }) => {
+  const key = process.env.INTAKE_API_KEY ?? "live-intake-key";
+  const r = await request.post("/api/detections", {
+    headers: { authorization: `Bearer ${key}` },
+    data: { event_id: crypto.randomUUID(), timestamp: new Date().toISOString(), room_id: "H-2", person_track_id: "t-1", identity: { patient_id: null, confidence: 0 }, aid: { label: "walker", confidence: 0.9 }, event_type: "detection", model_version: "simulated:test" },
+  });
+  expect([200, 201]).toContain(r.status());
+  await login(page, "nurse@example.test");
+  await go(page, "/dashboard");
+  await expect(page.getByText("SIMULATED DATA")).toBeVisible();
+});

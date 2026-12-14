@@ -1,0 +1,23 @@
+{
+  "simulated": true,
+  "name": "flicker",
+  "description": "A walker patient whose predicted class flips between frames. Smoothing must keep it at Walker: no false warning and far fewer events than frames.",
+  "room_id": "H-2",
+  "table": "flicker.csv",
+  "patients": [
+    {
+      "code": "P-SIM-6",
+      "name": "Simulated P-SIM-6",
+      "aid": "walker"
+    }
+  ],
+  "track_patients": {
+    "1": "P-SIM-6"
+  },
+  "expect": {
+    "warnings": {
+      "P-SIM-6": 0
+    },
+    "max_events": 15
+  }
+}

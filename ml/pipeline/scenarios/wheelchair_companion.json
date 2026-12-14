@@ -1,0 +1,29 @@
+{
+  "simulated": true,
+  "name": "wheelchair_companion",
+  "description": "Patient in a wheelchair with a walking companion 0.5 m away, moving together. The companion must not raise an alert.",
+  "room_id": "H-2",
+  "table": "wheelchair_companion.csv",
+  "patients": [
+    {
+      "code": "P-SIM-1",
+      "name": "Simulated P-SIM-1",
+      "aid": "wheelchair"
+    },
+    {
+      "code": "P-SIM-2",
+      "name": "Simulated P-SIM-2",
+      "aid": "walker"
+    }
+  ],
+  "track_patients": {
+    "1": "P-SIM-1",
+    "2": "P-SIM-2"
+  },
+  "expect": {
+    "warnings": {
+      "P-SIM-1": 0,
+      "P-SIM-2": 0
+    }
+  }
+}

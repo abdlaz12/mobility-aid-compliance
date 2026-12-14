@@ -28,7 +28,7 @@ export type Delivery = { channel: "log" | "pushover" | "none"; status: "queued" 
 // The backend does not yet say WHO each delivery went to (docs/frontend-backlog.md, B). The design shows it, so the mock has it.
 export type DeliveryRow = Delivery & { recipient: { name: string; role: "nurse" | "family" }; trigger: "intake" | "escalation" | "reminder"; /** Why the last attempt failed. For the care team only, never for family. */ error?: string | null };
 /** Is monitoring running? `paused`: the detection service stopped reporting. `unknown`: it has never reported. */
-export type Monitoring = { state: "ok" | "paused" | "unknown"; lastSeenAt: string | null };
+export type Monitoring = { state: "ok" | "paused" | "unknown"; lastSeenAt: string | null; /** The detections come from a simulation or from stand-in models, not from real models. */ simulated?: boolean };
 export type DetectionRow = {
   id: number; patientId: number | null; roomId: string; aidLabel: string; aidConfidence: number; identityConfidence: number;
   timestamp: string; needsReview: boolean;

@@ -1,0 +1,22 @@
+{
+  "simulated": true,
+  "name": "walking_no_aid",
+  "description": "A cane patient walks without the cane. Exactly one warning.",
+  "room_id": "H-2",
+  "table": "walking_no_aid.csv",
+  "patients": [
+    {
+      "code": "P-SIM-8",
+      "name": "Simulated P-SIM-8",
+      "aid": "cane"
+    }
+  ],
+  "track_patients": {
+    "1": "P-SIM-8"
+  },
+  "expect": {
+    "warnings": {
+      "P-SIM-8": 1
+    }
+  }
+}

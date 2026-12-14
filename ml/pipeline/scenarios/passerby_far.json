@@ -1,0 +1,29 @@
+{
+  "simulated": true,
+  "name": "passerby_far",
+  "description": "Wheelchair patient waiting; a walker patient walks past without the walker, 5 m away. Not a companion, so ONE warning for the walker patient (cooldown stops repeats).",
+  "room_id": "H-2",
+  "table": "passerby_far.csv",
+  "patients": [
+    {
+      "code": "P-SIM-3",
+      "name": "Simulated P-SIM-3",
+      "aid": "wheelchair"
+    },
+    {
+      "code": "P-SIM-4",
+      "name": "Simulated P-SIM-4",
+      "aid": "walker"
+    }
+  ],
+  "track_patients": {
+    "1": "P-SIM-3",
+    "2": "P-SIM-4"
+  },
+  "expect": {
+    "warnings": {
+      "P-SIM-3": 0,
+      "P-SIM-4": 1
+    }
+  }
+}

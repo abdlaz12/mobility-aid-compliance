@@ -7,19 +7,27 @@ import { time } from "../lib/format";
 export function MonitoringBanner() {
   const { user } = useAuth();
   const { monitoring } = useData();
-  if (!user || monitoring.state === "ok") return null;
+  if (!user) return null;
   const care = user.role !== "family";
+  // Never let simulated data pass for real: the care team sees it whenever the detections come from a simulation or stand-in models.
+  const simulated = care && monitoring.simulated
+    ? <Notice tone="info" title="SIMULATED DATA">The detections shown here come from a simulation or from stand-in models, not from real people or a real LiDAR.</Notice>
+    : null;
+  if (monitoring.state === "ok") return simulated;
   if (monitoring.state === "unknown") {
     return care && user.role === "admin"
       ? <Notice tone="info" title="The detection service has not reported yet">Monitoring starts when it sends its first report.</Notice>
-      : null;
+      : simulated;
   }
   return (
+    <>
+    {simulated}
     <Notice tone="warning" title="Monitoring is paused">
       {care
         ? `The detection service has not reported since ${monitoring.lastSeenAt ? time(monitoring.lastSeenAt) : "an unknown time"}. Patients are not being monitored and no new alerts can appear. Check on patients directly. Admins and nurses were notified.`
         : "The system that watches over your family member is not reporting right now, so new alerts cannot appear. The care team has been told."}
     </Notice>
+    </>
   );
 }
 

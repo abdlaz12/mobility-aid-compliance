@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "tsx --test src/lib/*.test.ts",
+    "build:single": "node ../scripts/build-single.mjs",
     "vapid": "node scripts/gen-vapid.mjs",
     "sync-contract": "node scripts/sync-contract.mjs",
     "test:access": "node scripts/test-access.mjs",

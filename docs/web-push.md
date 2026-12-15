@@ -38,7 +38,7 @@ Do not change the keys later: every phone would have to turn notifications on ag
 
 Browsers only allow notifications on **HTTPS** (or on `localhost`, which a phone cannot reach). Options:
 
-- **Quick trial:** run the website (`web/` backend plus `frontend/` in live mode, see `scripts/demo-replay.*`) and put an HTTPS tunnel in front of the frontend port, for example `cloudflared tunnel --url http://127.0.0.1:5173` or `ngrok http 5173`. Open the https address on the phone. The tunnel address changes each time, so the phone has to turn notifications on again.
+- **Quick trial:** run the website (`web/` backend plus `frontend/` in live mode, see `scripts/demo-replay.*`) and put an HTTPS tunnel in front of it. Easiest is the one-server build (`node scripts/build-single.mjs`, then `npm run dev` in `web/`): the backend serves the website itself, so the tunnel points at port 3000, for example `cloudflared tunnel --url http://127.0.0.1:3000` or `ngrok http 3000`. With the two-process setup the tunnel points at the Vite port 5173 instead. Open the https address on the phone. The tunnel address changes each time, so the phone has to turn notifications on again.
 - **Carleton server:** the same, behind the server's own HTTPS. Ask the supervisor which address to use.
 
 On the phone:

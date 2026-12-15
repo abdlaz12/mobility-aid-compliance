@@ -48,3 +48,10 @@ next-env.d.ts
 *.db
 *.db-journal
 /src/generated/
+
+# the website (frontend/) built into public/ by scripts/build-single.mjs
+/public/index.html
+/public/assets/
+/public/icons/
+/public/sw.js
+/public/manifest.webmanifest

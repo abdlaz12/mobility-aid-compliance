@@ -13,6 +13,13 @@ npm run build
 ```
 Sign in with the shortcuts under the form (Nurse, Family, Admin), or with the demo accounts: `nurse@example.test`, `nurse2@example.test`, `family@example.test`, `family2@example.test`, `admin@example.test`, password `demo-password-1` (all fake). Five wrong passwords lock an account for the session.
 
+## One server, one address (backend serves the website)
+```bash
+node ../scripts/build-single.mjs        # builds this frontend in live mode into ../web/public
+cd ../web && npm run dev                # or: npm run build && npm start      http://localhost:3000
+```
+The backend then answers both the website and `/api`: one process, one port, no Vite and no proxy. This is the shape for a real server, and for a phone test only one tunnel port is needed. Run the build again after every change here. Without that build the backend behaves as before. `SINGLE=1 scripts/live-e2e.sh` runs the live browser tests this way.
+
 ## Run against the real backend (live mode)
 Two modes: **mock** (default, fake data, no server) and **live** (`VITE_API=live`): the same screens, with the data and every change coming from `../web/`. The Vite dev server forwards `/api` to the backend (`API_TARGET`), so the sign-in cookie works without any cross-origin setting.
 ```

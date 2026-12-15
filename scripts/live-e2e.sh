@@ -8,6 +8,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PORT="${API_PORT:-3300}"
 WORK="$(mktemp -d)"
 export DATABASE_URL="file:$WORK/live.db" AUTH_SECRET=live-secret-live-secret-live-secret-1 INTAKE_API_KEY=live-intake-key
+# Throw-away Web Push keys, so the notification screens can be tested. Nothing is sent to a real push service.
+eval "$(cd "$ROOT/web" && node scripts/gen-vapid.mjs | grep -E '^VAPID_(PUBLIC|PRIVATE)_KEY=' | sed 's/^/export /')"
 PID=""
 ! curl -s -o /dev/null "http://127.0.0.1:$PORT/api/system/status" || { echo "Port $PORT is already in use (an old dev server?). Stop it or set API_PORT."; exit 1; }
 trap '[ -n "$PID" ] && { pkill -P "$PID" 2>/dev/null; kill "$PID" 2>/dev/null; }; rm -rf "$WORK"' EXIT

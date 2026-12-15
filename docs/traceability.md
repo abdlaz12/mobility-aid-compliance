@@ -24,6 +24,7 @@ Test names: *unit* = `web/src/lib/*.test.ts`, *integration* = `web/src/lib/escal
 | FR4.2 Warning without the prescribed aid | Done | unit, replay |
 | FR4.3 Emergency from a fall indication | Done | unit, replay. Only an externally supplied event, as the proposal says. |
 | FR4.4 routing by level and caregiver list | Done | integration, unit. Routing is configurable. |
+| FR5 phone notification (Web Push from the installed website) | Built, not tried on a real phone | unit (channel, failures, encryption with real VAPID keys), integration (channel choice, device clean-up), access, browser (manifest, service worker, pushed message). See docs/web-push.md |
 | FR5.1 push to the nurse on a Warning | Partial | Queue, retry and the Pushover adapter are tested against a simulated service, including refused keys, refused tokens, 429 and 5xx, and a person without a key (shown as failed, never as sent). Not yet tried with a real account: run `node web/scripts/try-pushover.mjs <user key> --send` with your own token. |
 | FR5.2 push to nurse and family on Escalated or Emergency | Partial | As FR5.1, plus reminders (every 10 minutes, at most 3) while nobody acknowledges: integration |
 | FR5.3 explicit acknowledgement | Partial | Nurse and admin acknowledge. Open question: should family members acknowledge too? (access) |

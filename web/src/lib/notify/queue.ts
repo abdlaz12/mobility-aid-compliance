@@ -14,6 +14,8 @@ export const backoffMs = (attempts: number) => Math.min(30_000 * 2 ** Math.max(0
 export const recipientTypes = (level: string, routing: Routing): string[] =>
   level === "warning" || level === "escalated" || level === "emergency" ? routing[level] : [];
 
+const recipient = (u: { id: number; pushoverUserKey: string | null; _count: { pushSubscriptions: number } }) => ({ id: u.id, pushoverUserKey: u.pushoverUserKey, hasPush: u._count.pushSubscriptions > 0 });
+
 export type Trigger = "intake" | "escalation" | "reminder";
 
 export async function enqueueForAlert(alertId: number, level: string, trigger: Trigger = "intake"): Promise<number> {
@@ -22,10 +24,10 @@ export async function enqueueForAlert(alertId: number, level: string, trigger: T
   if (!types.length || !alert) return 0;
   const contacts = await prisma.patientContact.findMany({
     where: { patientId: alert.patientId, type: { in: types }, user: { isActive: true } },
-    include: { user: { select: { id: true, pushoverUserKey: true } } },
+    include: { user: { select: { id: true, pushoverUserKey: true, _count: { select: { pushSubscriptions: true } } } } },
   });
   for (const c of contacts) {
-    await prisma.notification.create({ data: { alertId, userId: c.user.id, channel: channelNameFor(c.user), trigger } });
+    await prisma.notification.create({ data: { alertId, userId: c.user.id, channel: channelNameFor(recipient(c.user)), trigger } });
   }
   return contacts.length;
 }
@@ -34,10 +36,10 @@ export async function enqueueForAlert(alertId: number, level: string, trigger: T
 export async function enqueueForSystemEvent(systemEventId: number): Promise<number> {
   const people = await prisma.user.findMany({
     where: { isActive: true, role: { in: ["admin", "nurse"] } },
-    select: { id: true, pushoverUserKey: true },
+    select: { id: true, pushoverUserKey: true, _count: { select: { pushSubscriptions: true } } },
   });
   for (const u of people) {
-    await prisma.notification.create({ data: { systemEventId, userId: u.id, channel: channelNameFor(u), trigger: "system" } });
+    await prisma.notification.create({ data: { systemEventId, userId: u.id, channel: channelNameFor(recipient(u)), trigger: "system" } });
   }
   return people.length;
 }

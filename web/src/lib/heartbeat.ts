@@ -45,12 +45,15 @@ export async function checkMonitoring(now: Date = new Date()): Promise<"opened" 
   return "opened";
 }
 
-/** For the admin: caregivers who cannot be reached because Pushover is on but they have no key. */
+/** For the admin: caregivers who cannot be reached because a real channel is on but they have no device or key. */
 export async function unreachableCaregivers(env: Record<string, string | undefined> = process.env): Promise<number> {
-  if (!env.PUSHOVER_APP_TOKEN) return 0;
+  const pushOn = Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY), pushoverOn = Boolean(env.PUSHOVER_APP_TOKEN);
+  if (!pushOn && !pushoverOn) return 0;
   return prisma.user.count({
     where: {
-      isActive: true, pushoverUserKey: null, role: { in: ["nurse", "family"] },
+      isActive: true, role: { in: ["nurse", "family"] },
+      ...(pushoverOn ? { pushoverUserKey: null } : {}),
+      ...(pushOn ? { pushSubscriptions: { none: {} } } : {}),
       contacts: { some: { patient: { status: "active" } } },
     },
   });

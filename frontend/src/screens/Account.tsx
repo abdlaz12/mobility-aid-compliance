@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { LIVE } from "../api/client";
+import { PushCard } from "./PushCard";
 import { Button, Card, Icon, Input, Notice, PageHeader, PasswordInput, SectionHeader } from "../components/ui";
 
 const ROLE = { admin: "Admin", nurse: "Nurse", family: "Family" } as const;
@@ -47,6 +48,8 @@ export function Account() {
             <div className="flex justify-end"><Button type="submit">Change password</Button></div>
           </form>
         </Card>
+
+        {LIVE && <PushCard />}
 
         {user.role !== "admin" && (
           <Card>

@@ -186,3 +186,30 @@ test("voice reminder: a recording is stored on the server, listed after a reload
   await page.getByRole("button", { name: "Delete recording", exact: true }).last().click();
   await expect(page.getByText(label)).toHaveCount(0);
 });
+
+test("notifications: the website is installable, registers its service worker, and shows a pushed message", async ({ page, context, request }) => {
+  const manifest = await (await request.get("/manifest.webmanifest")).json();
+  expect(manifest.display).toBe("standalone");
+  expect((await request.get("/icons/icon-192.png")).status()).toBe(200);
+  await context.grantPermissions(["notifications"]);
+  await login(page, "nurse@example.test");
+  await go(page, "/account");
+  await expect(page.getByRole("heading", { name: "Notifications on this phone" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Turn on notifications" })).toBeVisible();
+  await expect(page.getByText(/Never a name or an image/)).toBeVisible();
+  // The service worker turns a push message into a notification. The message is delivered straight to it
+  // (Chrome DevTools protocol), so no real push service is involved.
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  const cdp = await context.newCDPSession(page);
+  const registrations: { registrationId: string; scopeURL: string }[] = [];
+  cdp.on("ServiceWorker.workerRegistrationUpdated", (e) => registrations.push(...e.registrations));
+  await cdp.send("ServiceWorker.enable");
+  await expect.poll(() => registrations.length).toBeGreaterThan(0);
+  const reg = registrations[registrations.length - 1]!;
+  await cdp.send("ServiceWorker.deliverPushMessage", {
+    origin: new URL(page.url()).origin,
+    registrationId: reg.registrationId,
+    data: JSON.stringify({ title: "ESCALATED: A.A. (P-0042)", body: "Room R-204 · aid detected: none", url: "/alerts/1", urgent: true }),
+  });
+  await expect.poll(() => page.evaluate(async () => (await (await navigator.serviceWorker.getRegistration("/"))!.getNotifications()).map((n) => [n.title, n.data.url]))).toEqual([["ESCALATED: A.A. (P-0042)", "/alerts/1"]]);
+});

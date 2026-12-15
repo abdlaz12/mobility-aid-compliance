@@ -27,6 +27,7 @@ model User {
   acknowledged   Alert[]          @relation("AcknowledgedBy")
   notifications  Notification[]
   audioReminders AudioReminder[]
+  pushSubscriptions PushSubscription[]
 
   @@map("users")
 }
@@ -284,4 +285,20 @@ model ServiceStatus {
   detail String? // model_version as the service reported it
 
   @@map("service_status")
+}
+
+/// A phone or browser that has turned on notifications for one user (Web Push, from the installed website).
+/// The endpoint and keys are delivery secrets: never logged, never returned by the API.
+model PushSubscription {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
 }

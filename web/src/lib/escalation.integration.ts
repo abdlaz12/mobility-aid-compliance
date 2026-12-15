@@ -69,6 +69,7 @@ beforeEach(async () => {
   await m.prisma.setting.deleteMany(); // every test starts from the defaults and the environment
   await m.prisma.voicePlay.deleteMany();
   await m.prisma.voiceRecording.deleteMany();
+  await m.prisma.pushSubscription.deleteMany();
   (await import("./voice/speaker")).mockSpeaker().calls.length = 0;
   (await import("./voice/speaker")).mockSpeaker().failWith = null;
   await m.prisma.alert.deleteMany(); // old alerts would count as part of an episode (cooldown)
@@ -478,7 +479,7 @@ test("delivery: with Pushover on, a person without a key FAILS openly and the re
   assert.deepEqual([report.sent, report.failed], [0, 1]);
   const [n] = await notes(id);
   assert.equal(n.status, "failed");
-  assert.match(n.error ?? "", /no Pushover key/);
+  assert.match(n.error ?? "", /no notification set up/);
   assert.equal(n.sentAt, null, "never marked as sent");
 }));
 
@@ -826,4 +827,82 @@ test("voice: several recordings take turns during an episode", async () => {
   await m.processDetection(evAt("P-0042", "none", 0.95));
   const used = (await plays()).map((p) => p.recordingId);
   assert.equal(new Set(used).size, 2);
+});
+
+// ---- Web Push (the installed website on a phone) ----
+async function withVapid<T>(fn: () => Promise<T>): Promise<T> {
+  const keys = ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"] as const;
+  const before = keys.map((k) => process.env[k]);
+  process.env.VAPID_PUBLIC_KEY = "test-public"; process.env.VAPID_PRIVATE_KEY = "test-private";
+  try { return await fn(); } finally { keys.forEach((k, i) => { if (before[i] === undefined) delete process.env[k]; else process.env[k] = before[i]; }); }
+}
+
+test("web push: a nurse with a device is sent a web_push notification, the others fail openly, nothing is sent as the log", () => withVapid(async () => {
+  const nurse = await m.prisma.user.findFirstOrThrow({ where: { email: "nurse@example.test" } });
+  await m.prisma.pushSubscription.create({ data: { userId: nurse.id, endpoint: "https://push.example.test/n1", p256dh: "k", auth: "a" } });
+  const id = await newWarning();
+  const list = await notes(id);
+  assert.deepEqual(list.filter((n) => n.userId === nurse.id).map((n) => n.channel), ["web_push"]);
+  assert.ok(list.filter((n) => n.userId !== nurse.id).every((n) => n.channel === "none"), "people without a device fail openly");
+  const sent: number[] = [];
+  const web: Channel = { name: "web_push", async send(to) { sent.push(to.id); return { ok: true }; } };
+  const report = await m.deliverQueued({ channels: { ...m.channels.defaultChannels(), web_push: web } });
+  assert.deepEqual(sent, [nurse.id]);
+  assert.equal(report.sent, 1);
+  assert.equal((await notes(id)).find((n) => n.userId === nurse.id)?.status, "sent");
+}));
+
+test("web push: the installed website wins over Pushover, and a nurse with only a key still gets Pushover", () => withVapid(() => withPushover(async () => {
+  const nurse = await m.prisma.user.findFirstOrThrow({ where: { email: "nurse@example.test" } });
+  await m.prisma.user.update({ where: { id: nurse.id }, data: { pushoverUserKey: "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5" } });
+  try {
+    assert.deepEqual((await notes(await newWarning())).filter((n) => n.userId === nurse.id).map((n) => n.channel), ["pushover"]);
+    await m.prisma.pushSubscription.create({ data: { userId: nurse.id, endpoint: "https://push.example.test/n2", p256dh: "k", auth: "a" } });
+    assert.deepEqual((await notes(await newWarning())).filter((n) => n.userId === nurse.id).map((n) => n.channel), ["web_push"], "the installed website wins");
+  } finally { await m.prisma.user.update({ where: { id: nurse.id }, data: { pushoverUserKey: null } }); }
+})));
+
+test("web push: a device the phone removed (410) is forgotten and the failure is stored", () => withVapid(async () => {
+  const nurse = await m.prisma.user.findFirstOrThrow({ where: { email: "nurse@example.test" } });
+  await m.prisma.pushSubscription.create({ data: { userId: nurse.id, endpoint: "https://push.example.test/gone", p256dh: "k", auth: "a" } });
+  const id = await newWarning();
+  const { webPushChannel } = await import("./notify/webpush");
+  const channel = webPushChannel({ publicKey: "p", privateKey: "q", subject: "mailto:t@example.org" }, {
+    list: async (uid) => (await m.prisma.pushSubscription.findMany({ where: { userId: uid } })),
+    remove: async (endpoint) => { await m.prisma.pushSubscription.deleteMany({ where: { endpoint } }); },
+    send: async () => { throw Object.assign(new Error("gone"), { statusCode: 410 }); },
+  });
+  await m.deliverQueued({ channels: { ...m.channels.defaultChannels(), web_push: channel } });
+  assert.equal(await m.prisma.pushSubscription.count({ where: { userId: nurse.id } }), 0);
+  const mine = (await notes(id)).find((n) => n.userId === nurse.id)!;
+  assert.equal(mine.status, "failed");
+  assert.match(mine.error ?? "", /no longer accepts/);
+}));
+
+test("web push: unreachable caregivers are counted while Web Push is on", () => withVapid(async () => {
+  assert.ok((await m.heartbeat.unreachableCaregivers({ VAPID_PUBLIC_KEY: "a", VAPID_PRIVATE_KEY: "b" })) > 0);
+  assert.equal(await m.heartbeat.unreachableCaregivers({}), 0);
+}));
+
+test("web push: a device is one user's, a second sign-in on the same phone moves it, deleting the user's subscription is scoped", async () => {
+  const { saveSubscription, removeSubscription } = await import("./push");
+  const [a, b] = await m.prisma.user.findMany({ where: { role: "nurse" }, take: 2, orderBy: { id: "asc" } });
+  const u = (x: typeof a) => ({ id: x!.id, name: x!.name, email: x!.email, role: x!.role as "nurse" });
+  await withVapid(async () => {
+    const input = { endpoint: "https://push.example.test/shared", p256dh: "k", auth: "a" };
+    await saveSubscription(u(a), input);
+    await saveSubscription(u(a), input); // twice: still one row
+    assert.equal(await m.prisma.pushSubscription.count({ where: { endpoint: input.endpoint } }), 1);
+    if (b) {
+      await removeSubscription(u(b), input.endpoint); // somebody else cannot remove it
+      assert.equal(await m.prisma.pushSubscription.count({ where: { endpoint: input.endpoint } }), 1);
+      await saveSubscription(u(b), input);
+      assert.equal((await m.prisma.pushSubscription.findUniqueOrThrow({ where: { endpoint: input.endpoint } })).userId, b.id);
+    }
+    // the limit per user
+    for (let i = 0; i < 5; i++) await saveSubscription(u(a), { ...input, endpoint: `https://push.example.test/d${i}` }).catch(() => {});
+    assert.ok((await m.prisma.pushSubscription.count({ where: { userId: a!.id } })) <= 5);
+    await assert.rejects(() => saveSubscription(u(a), { ...input, endpoint: "https://push.example.test/one-too-many" }), /at most 5/);
+  });
+  await assert.rejects(() => saveSubscription(u(a), { endpoint: "https://push.example.test/x", p256dh: "k", auth: "a" }), /not set up/);
 });

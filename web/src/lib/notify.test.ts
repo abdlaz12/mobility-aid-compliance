@@ -74,7 +74,7 @@ test("channel choice: without Pushover everybody gets the log, key or not", () =
 test("the unreachable channel always fails, without retry, and says why", async () => {
   const r = await unreachableChannel.send({ id: 1, pushoverUserKey: null }, buildMessage(input));
   assert.deepEqual([r.ok, r.ok ? null : r.retry], [false, false]);
-  assert.match(r.ok ? "" : r.error, /no Pushover key/);
+  assert.match(r.ok ? "" : r.error, /no notification set up/);
 });
 test("a reminder says which one it is and that nobody has acknowledged yet", () => {
   const m = buildMessage({ ...input, level: "escalated", reminder: 2 });

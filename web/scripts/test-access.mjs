@@ -428,6 +428,22 @@ try {
   check("the key never appears in the user list", (await (await admin("/api/users")).text()).includes(key), false);
   check("pushover: clear the key", await (await call(me, "/api/account/pushover", "PUT", { key: "" })).json(), { configured: false });
   check("anonymous cannot set a key", (await anon("/api/account/pushover", { method: "PUT", ...body({ key }) })).status, 401);
+  console.log("# web push");
+  const sub = { endpoint: "https://push.example.test/access-test", keys: { p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", auth: "tBHItJI5svbpez7KI4CCXg" } };
+  const pushOn = (await (await call(me, "/api/push/subscription", "GET")).json()).available;
+  check("push: anonymous cannot read the status", (await anon("/api/push/subscription")).status, 401);
+  check("push: anonymous cannot subscribe", (await anon("/api/push/subscription", { method: "POST", ...body(sub) })).status, 401);
+  check("push: anonymous cannot send a test", (await anon("/api/push/test", { method: "POST" })).status, 401);
+  check("push: status holds no endpoint or key", Object.keys(await (await call(me, "/api/push/subscription", "GET")).json()).sort(), ["available", "devices", "publicKey"]);
+  check("push: an insecure endpoint is refused", (await call(me, "/api/push/subscription", "POST", { ...sub, endpoint: "http://push.example.test/x" })).status, 400);
+  check("push: missing keys are refused", (await call(me, "/api/push/subscription", "POST", { endpoint: sub.endpoint })).status, 400);
+  check("push: subscribing", (await call(me, "/api/push/subscription", "POST", sub)).status, pushOn ? 200 : 503);
+  if (pushOn) {
+    check("push: one device is counted", (await (await call(me, "/api/push/subscription", "GET")).json()).devices, 1);
+    check("push: the endpoint never appears in the user list", (await (await admin("/api/users")).text()).includes("access-test"), false);
+  }
+  check("push: turning it off", (await call(me, "/api/push/subscription", "DELETE", { endpoint: sub.endpoint })).status, 200);
+  check("push: no device left", (await (await call(me, "/api/push/subscription", "GET")).json()).devices, 0);
   let last = 0;
   for (let i = 0; i < 5; i++) last = (await call(me, "/api/account/password", "POST", { currentPassword: "guess " + i + " guess", newPassword: pw2 })).status;
   check("five wrong current passwords are answered normally", last, 400);

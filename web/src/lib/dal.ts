@@ -17,7 +17,7 @@ export type SessionUser = { id: number; name: string; email: string; role: Role 
 /** Thrown by data functions; API routes map it to the HTTP status. */
 export class HttpError extends Error {
   constructor(
-    public status: 400 | 401 | 403 | 404 | 409 | 413 | 429,
+    public status: 400 | 401 | 403 | 404 | 409 | 413 | 429 | 502 | 503,
     message: string,
   ) {
     super(message);

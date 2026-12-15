@@ -1,8 +1,9 @@
 import type { Message } from "./message";
+import { defaultPushDeps, vapidFromEnv, webPushChannel } from "./webpush";
 
 export type Delivery = { ok: true } | { ok: false; retry: boolean; error: string };
 type Env = Record<string, string | undefined>;
-export type Recipient = { id: number; pushoverUserKey: string | null };
+export type Recipient = { id: number; pushoverUserKey: string | null; /** Has at least one phone or browser with Web Push turned on. */ hasPush?: boolean };
 export type Channel = { name: string; send(to: Recipient, msg: Message): Promise<Delivery> };
 
 /** Development channel: writes to the server log. Logs the user id, never a name. */
@@ -21,7 +22,7 @@ export const logChannel: Channel = {
 export const unreachableChannel: Channel = {
   name: "none",
   async send() {
-    return { ok: false, retry: false, error: "This person has no Pushover key, so they could not be notified." };
+    return { ok: false, retry: false, error: "This person has no notification set up (Web Push on a device, or a Pushover key), so they could not be notified." };
   },
 };
 
@@ -59,15 +60,22 @@ export function pushoverChannel(appToken: string, fetchImpl: typeof fetch = fetc
   };
 }
 
-/** Which channel a recipient gets. With Pushover configured, a person without a key gets the "none" channel,
- *  which fails openly. Without Pushover (development) everybody gets the log. */
+/** Which channel a recipient gets. Web Push (the installed website) comes first, then Pushover. If a real channel is
+ *  configured but this person has nothing set up, they get the "none" channel, which fails openly. With no real
+ *  channel configured (development) everybody gets the log. */
 export function channelNameFor(user: Recipient, env: Env = process.env): string {
-  if (!env.PUSHOVER_APP_TOKEN) return "log";
-  return user.pushoverUserKey ? "pushover" : "none";
+  const push = vapidFromEnv(env) !== null;
+  const pushover = Boolean(env.PUSHOVER_APP_TOKEN);
+  if (!push && !pushover) return "log";
+  if (push && user.hasPush) return "web_push";
+  if (pushover && user.pushoverUserKey) return "pushover";
+  return "none";
 }
 
 export function defaultChannels(env: Env = process.env): Record<string, Channel> {
   const channels: Record<string, Channel> = { log: logChannel, none: unreachableChannel };
   if (env.PUSHOVER_APP_TOKEN) channels.pushover = pushoverChannel(env.PUSHOVER_APP_TOKEN);
+  const vapid = vapidFromEnv(env);
+  if (vapid) channels.web_push = webPushChannel(vapid, defaultPushDeps());
   return channels;
 }

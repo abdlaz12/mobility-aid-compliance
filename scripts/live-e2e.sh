@@ -15,7 +15,7 @@ PID=""
 ! curl -s -o /dev/null "http://127.0.0.1:$PORT/api/system/status" || { echo "Port $PORT is already in use (an old dev server?). Stop it or set API_PORT."; exit 1; }
 trap '[ -n "$PID" ] && { pkill -P "$PID" 2>/dev/null; kill "$PID" 2>/dev/null; }; rm -rf "$WORK"' EXIT
 [ -z "${SINGLE:-}" ] || node "$ROOT/scripts/build-single.mjs" >/dev/null
-(cd "$ROOT/web" && npx prisma migrate deploy >/dev/null && npx prisma db seed >/dev/null)
+(cd "$ROOT/web" && npx prisma generate >/dev/null && npx prisma migrate deploy >/dev/null && npx prisma db seed >/dev/null)
 # node directly (not npx), so that $PID is the server itself and the trap really stops it
 (cd "$ROOT/web" && exec node node_modules/next/dist/bin/next dev -p "$PORT" >"$WORK/web.log" 2>&1) & PID=$!
 for _ in $(seq 1 90); do curl -s -o /dev/null "http://127.0.0.1:$PORT/api/system/status" && break; sleep 1; done

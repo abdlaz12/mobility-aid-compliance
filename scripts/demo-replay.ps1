@@ -51,6 +51,8 @@ $rc = 1
 try {
   Step "1. Empty database with the demo accounts"
   # npx.cmd, not npx: PowerShell's execution policy can block the npx.ps1 shim
+  # the generated database client must match the schema, or the server answers 500 after a pull that added tables
+  Run "npx.cmd" @("prisma", "generate") (Join-Path $Root "web") | Out-Null
   Run "npx.cmd" @("prisma", "migrate", "deploy") (Join-Path $Root "web") | Out-Null
   Run "npx.cmd" @("prisma", "db", "seed") (Join-Path $Root "web") | Out-Null
 
